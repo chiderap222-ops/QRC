@@ -235,7 +235,7 @@ function portalIcon(kind){
     parent:'<circle cx="9" cy="8" r="3.4"/><path d="M3.2 19.4c.7-3 2.9-4.6 5.8-4.6s5.1 1.6 5.8 4.6"/><circle cx="17" cy="9" r="2.6"/><path d="M16.4 14.9c2.3.2 3.9 1.7 4.5 4.2"/>',
     admin:'<path d="M12 3.2 19 6v5.6c0 4.4-2.9 7.4-7 9.2-4.1-1.8-7-4.8-7-9.2V6z"/><path d="m8.8 11.8 2.2 2.2 4.2-4.4"/>'
   };
-  return '<svg class="portal-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+(paths[kind]||paths.student)+"</svg>";
+  return '<svg class="portal-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+(paths[kind]||paths.student)+"</svg>";
 }
 function pagePortalGateway(){
   if(state.user) return go("portal");
@@ -246,7 +246,8 @@ function pagePortalGateway(){
     ["admin","Administrator Portal","Manage students, teachers, results, classes, subjects and the entire school system.",false]
   ];
   chrome("",
-  '<section class="portal-gateway"><div class="eyebrow">School Portal</div><h1 class="gateway-title">Who are you?</h1>'+
+  '<section class="portal-gateway"><div class="gateway-intro"><div class="eyebrow gateway-eyebrow">School Portal</div><h1 class="gateway-title">Who are you?</h1>'+
+  '<p class="gateway-subline">Choose your portal to sign in or create an account.</p></div>'+
   '<div class="gateway-grid">'+cards.map(function(c){
     var label=c[1].replace(" Portal","");
     return '<article class="gateway-card">'+portalIcon(c[0])+'<h2>'+c[1]+'</h2><p>'+c[2]+'</p>'+
