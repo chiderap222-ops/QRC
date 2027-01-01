@@ -1012,3 +1012,147 @@ header.site{position:sticky!important;top:0!important;z-index:70!important}
 .score-edited-tag{background:var(--gold-light);color:#7a5a00}
 .scores-result-table{margin:0 0 1.4rem;text-align:left}
 .scores-result-table table{width:100%}
+
+/* ============================================================
+   Mobile responsiveness audit (360-390px phones): every page.
+   No sideways page scroll; only .tablewrap tables scroll inside
+   their own box. Scores Submitted table becomes stacked cards.
+   ============================================================ */
+html,body{overflow-x:clip;max-width:100%}
+img,svg,video,iframe{max-width:100%}
+.grid{grid-template-columns:repeat(auto-fit,minmax(min(250px,100%),1fr))}
+.gallery{grid-template-columns:repeat(auto-fill,minmax(min(220px,100%),1fr))}
+.subject-grid{grid-template-columns:repeat(auto-fill,minmax(min(220px,100%),1fr))}
+.rolepick{grid-template-columns:repeat(auto-fit,minmax(min(160px,100%),1fr))}
+.tablewrap{max-width:100%;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain}
+.card,.formcard,.empty,.msg{min-width:0;overflow-wrap:break-word}
+.btn{max-width:100%;white-space:normal;text-align:center}
+input,select,textarea{max-width:100%;min-width:0}
+label{min-width:0}
+h1,h2,h3{overflow-wrap:break-word}
+
+@media(max-width:640px){
+  /* Tables: readable columns, scroll inside their box only */
+  .tablewrap>table{min-width:540px}
+  .tablewrap th,.tablewrap td{padding:.55rem .6rem;font-size:.88rem;vertical-align:middle}
+  .tablewrap td .btn{white-space:nowrap}
+  .result-sheet .tablewrap>table{min-width:580px}
+  .score-table{min-width:720px!important}
+  .score-table th:first-child,.score-table td:first-child{
+    position:sticky;left:0;z-index:1;background:#fff;
+    box-shadow:1px 0 0 var(--soft-line);min-width:130px;
+  }
+  .score-table th:first-child{background:#fdf0f3;z-index:2}
+  .score-table input[type="number"]{width:72px;min-height:46px;padding:.5rem .35rem}
+  .assign-row{min-width:190px}
+
+  /* Forms: 16px stops phone auto-zoom, comfortable tap height */
+  input,select,textarea{font-size:16px;min-height:48px}
+  textarea{min-height:96px}
+  input[type="checkbox"],input[type="radio"]{min-height:0}
+  .formcard{margin:1.2rem auto;padding:1.35rem 1.05rem}
+  .empty{padding:1.3rem 1rem}
+  .card{padding:1.25rem 1.05rem}
+  .btn{min-height:48px;display:inline-flex;align-items:center;justify-content:center}
+  .btn.small{min-height:42px}
+
+  /* Public pages */
+  .navwrap{padding:.65rem .8rem;gap:.65rem}
+  .brand{min-width:0;flex:1 1 auto}
+  .brand b{max-width:none;font-size:.92rem}
+  .crest{width:48px;height:48px}
+  .hero{padding:2rem 1.1rem;border-radius:20px}
+  .hero h1{font-size:1.75rem}
+  .hero p{font-size:1rem}
+  .hero .cta{gap:.6rem}
+  .hero .cta .btn{height:auto;min-height:54px;padding:.6rem .5rem;font-size:.92rem}
+  section.block{margin:2rem 0}
+  .gateway-intro{padding:24px 0 30px}
+  .gateway-title{font-size:2.15rem}
+  .gateway-subline{font-size:1.05rem}
+  .gateway-card{padding:1.5rem 1.2rem;min-height:0}
+  .gateway-card h2{font-size:1.7rem;margin-bottom:.6rem}
+  .gateway-card p{font-size:1.02rem}
+  .portal-icon{width:44px;height:44px;margin-bottom:1rem}
+  .gateway-actions{padding-top:1.4rem}
+  .gateway-actions .btn{height:auto;min-height:54px;font-size:1rem;padding:.6rem 1rem}
+  .about-home{padding:1.4rem 1.1rem}
+  .carousel-card,.review-card{flex-basis:min(86vw,340px)}
+  .reviews-inner{padding:0 1rem}
+  .reviews-section{padding:2.2rem 0 2.4rem}
+  footer.site{padding:2.2rem 1rem 1.4rem}
+  .footer-name{font-size:1.12rem;overflow-wrap:break-word}
+  .adm-hero h1{font-size:2.1rem}
+  .adm-step{padding:1.25rem}
+  .avatar-row{gap:.9rem}
+  .star-pick{flex-wrap:wrap}
+
+  /* Portal */
+  .portal>.main{padding:0 .85rem 1.4rem}
+  .portal-topbar{margin:0 -.85rem 1rem;padding:.55rem .85rem}
+  .portal>.main .card{padding:1.1rem .95rem}
+  .portal>.main>h2{font-size:1.55rem}
+  .stat{font-size:1.7rem}
+  .dash-filters{gap:.6rem}
+  .dash-filters label select{width:100%;text-overflow:ellipsis}
+  .subject-check{padding:.75rem}
+  .code-quick .btn{flex:1 1 30%;min-height:46px}
+  .result-meta,.result-summary{display:grid;grid-template-columns:1fr 1fr;gap:.45rem 1rem}
+  .result-sheet-head{gap:.7rem}
+  .result-title{letter-spacing:.08em;font-size:.88rem}
+
+  /* Success pages (receipt, subjects, assign, scores) */
+  .receipt-success-wrap{padding:.4rem 0 1rem}
+  .receipt-success-card{width:100%;padding:1.5rem 1rem!important;border-radius:18px}
+  .receipt-success-title{font-size:1.5rem;line-height:1.25}
+  .receipt-success-text{font-size:.98rem}
+  .receipt-success-details{padding:.3rem .85rem}
+  .receipt-success-row{gap:.7rem}
+  .receipt-success-row span{flex:1 1 auto;min-width:0}
+  .receipt-success-row b{flex:0 1 auto;min-width:0}
+  .receipt-success-actions .btn{min-width:0}
+}
+
+/* Scores Submitted Successfully: stacked student cards on phones,
+   no squished 6-column table, no sideways scroll. */
+@media(max-width:560px){
+  .scores-result-table{border:0;border-radius:0;overflow:visible;background:transparent}
+  .scores-result-table>table{min-width:0;width:100%;background:transparent}
+  .scores-result-table thead{display:none}
+  .scores-result-table tbody{display:grid;gap:.7rem}
+  .scores-result-table tr{
+    display:block;background:#fff;border:1px solid var(--soft-line);
+    border-radius:14px;padding:.55rem .9rem .7rem;
+  }
+  .scores-result-table td{
+    display:flex;align-items:center;justify-content:space-between;gap:1rem;
+    padding:.42rem 0;border-bottom:1px solid #f7e3e9;font-size:.95rem;text-align:right;
+  }
+  .scores-result-table td:last-child{border-bottom:0}
+  .scores-result-table td[data-label]::before{
+    content:attr(data-label);color:var(--muted);font-weight:600;text-align:left;
+  }
+  .scores-result-table td.scores-result-student{
+    display:block;text-align:left;font-size:1.02rem;color:var(--heading);
+    padding:.55rem 0 .5rem;border-bottom:2px solid var(--pink);
+  }
+  .subject-success-heading{font-size:1.15rem}
+}
+
+@media(max-width:400px){
+  .wrap{padding:1rem .7rem 2.4rem}
+  .brand b{font-size:.86rem}
+  .crest{width:44px;height:44px}
+  .hamburger{width:42px;height:42px}
+  .hero .cta{grid-template-columns:1fr 1fr}
+  .hero .cta .btn{font-size:.88rem;min-height:52px}
+  .receipt-success-row{flex-direction:column;align-items:flex-start;gap:.15rem}
+  .receipt-success-row b{text-align:left}
+  .receipt-pending-pill{white-space:normal}
+  .result-meta,.result-summary{grid-template-columns:1fr}
+  .dash-filters{grid-template-columns:1fr 1fr}
+  .bank-transfer-head h3{font-size:1.08rem}
+  .portal-topbar .burger{padding:.5rem .7rem}
+}
+input[type="checkbox"],input[type="radio"]{width:20px;height:20px;accent-color:#7a1230;flex:none}
+.subject-check input[type="checkbox"]{width:20px;height:20px}

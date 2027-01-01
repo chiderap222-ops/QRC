@@ -2953,10 +2953,11 @@ function pageScoresSubmitted(){
           '<div class="tablewrap scores-result-table"><table><thead><tr><th>Student</th><th>CA</th>'+
           '<th>Assignment</th><th>Exam</th><th>Total</th><th>Grade</th></tr></thead><tbody>'+
           rows.map(function(r){
-            return "<tr><td><b>"+esc(r.name||"Student")+"</b>"+
+            return '<tr><td class="scores-result-student"><b>'+esc(r.name||"Student")+"</b>"+
               (r.edited?' <span class="tag score-edited-tag">Edited</span>':"")+"</td>"+
-              "<td>"+esc(r.ca)+"</td><td>"+esc(r.assignment)+"</td><td>"+esc(r.exam)+"</td>"+
-              "<td><b>"+esc(r.total)+"</b></td><td>"+esc(r.grade)+"</td></tr>";
+              '<td data-label="CA">'+esc(r.ca)+'</td><td data-label="Assignment">'+esc(r.assignment)+
+              '</td><td data-label="Exam">'+esc(r.exam)+'</td>'+
+              '<td data-label="Total"><b>'+esc(r.total)+'</b></td><td data-label="Grade">'+esc(r.grade)+"</td></tr>";
           }).join("")+"</tbody></table></div>"
         : "");
   }else{
