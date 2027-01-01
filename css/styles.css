@@ -110,3 +110,14 @@ img.crest{object-fit:cover;background:#000;border-color:var(--rose)}
 .hero .cta{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:.7rem;max-width:640px}
 .hero .cta .btn{display:flex;align-items:center;justify-content:center;text-align:center;min-height:52px;padding:.7rem .8rem}
 @media(max-width:820px){.hero .cta{grid-template-columns:1fr 1fr;max-width:none}.hero .cta .btn{width:100%}}
+
+/* Hero buttons: four equal */
+.hero .cta{grid-template-columns:repeat(4,1fr);max-width:760px;align-items:stretch}
+.hero .cta .btn{height:54px;min-height:54px;box-sizing:border-box;padding:0 .8rem;line-height:1.15}
+@media(max-width:820px){.hero .cta{grid-template-columns:1fr 1fr;max-width:none}}
+nav.main a.nav-register{background:var(--rose);margin-left:.35rem}
+@media(max-width:820px){nav.main a.nav-register{margin-left:0}}
+.about-home-inner{display:flex;gap:1.4rem;align-items:center}
+.about-crest{width:150px;height:150px;object-fit:cover;border-radius:16px;flex:none;background:#000}
+.about-home h2{margin-top:0}
+@media(max-width:640px){.about-home-inner{flex-direction:column;text-align:center}.about-crest{width:120px;height:120px}}
