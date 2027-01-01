@@ -42,7 +42,7 @@ function chrome(active, body){
   '<header class="site"><div class="navwrap"><img class="crest" src="'+(window.QRC_LOGO||"")+'" alt="QRC school crest">'+
   '<div class="brand"><b>'+esc(SCHOOL.name)+'</b><span>Eziowelle · '+esc(SCHOOL.motto)+'</span></div>'+
   '<button class="hamburger" id="hamburger" aria-label="Open menu" aria-expanded="false" aria-controls="mainnav"><span></span><span></span><span></span></button>'+
-  '<nav class="main" id="mainnav" aria-label="Main">'+links+'<a href="#/portal-gateway" class="btn small nav-portal">Portal</a><a href="#/register" class="btn small alt nav-register">Registration</a></nav></div></header>'+
+  '<nav class="main" id="mainnav" aria-label="Main">'+links+'<a href="#/portal-gateway" class="btn small nav-portal">Portal</a></nav></div></header>'+
   '<main class="wrap">'+body+'</main>'+
   '<footer class="site"><div class="wrap footer-grid">'+
   '<div><div class="footer-name">'+esc(SCHOOL.name)+', Eziowelle</div><p class="footer-motto">'+esc(SCHOOL.motto)+'.</p>'+
@@ -68,7 +68,7 @@ function pageHome(){
   '<div class="hero" style="background-image:linear-gradient(rgba(20,0,10,.62),rgba(20,0,10,.55)),url('+(window.QRC_HERO||"")+')"><div class="motto">'+esc(SCHOOL.motto)+'</div>'+
   '<h1>Welcome to Queen of the Rosary Comprehensive Secondary School, Eziowelle</h1>'+
   '<p>A Catholic secondary school in Idemili North, Anambra State, founded in '+SCHOOL.founded+', forming students in knowledge, discipline and service.</p>'+
-  '<div class="cta"><a class="btn sky" href="#/admissions">Admissions</a><a class="btn alt" href="#/results">Check Result</a><a class="btn alt" href="#/portal-gateway">Portal Login</a><a class="btn" href="#/register">Registration</a></div></div>'+
+  '<div class="cta"><a class="btn sky" href="#/admissions">Admissions</a><a class="btn alt" href="#/results">Check Result</a><a class="btn alt" href="#/portal-gateway">Portal Login</a><a class="btn" href="#/admissions">Apply for Admission</a></div></div>'+
   '<section class="block about-home"><div class="about-home-inner">'+
   '<img class="about-crest" src="'+(window.QRC_LOGO||"")+'" alt="QRC school crest">'+
   '<div><h2>About the School</h2>'+
