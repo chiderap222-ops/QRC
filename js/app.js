@@ -1962,6 +1962,9 @@ function pageFees(){
     document.getElementById("receipt-form").addEventListener("submit",function(e){
       e.preventDefault();
       var btn=document.getElementById("rc-btn"); btn.disabled=true;
+      var submitted={category:val("rc-category"),amount:Number(val("rc-amount")),
+        date:val("rc-date")||"",reference:val("rc-ref")||"",
+        session:val("fee-session"),term:val("fee-term")};
       var file=document.getElementById("rc-file").files[0];
       uploadPrivateFile(file,"receipts/"+state.user.id).then(function(path){
         return sb.from("fee_payments").insert({
@@ -1974,8 +1977,8 @@ function pageFees(){
       }).then(function(r){
         btn.disabled=false;
         if(r&&r.error){dashMsg("fees-msg","Could not submit receipt. "+(r.error.message||""));return;}
-        dashMsg("fees-msg","Receipt submitted. The school office will review and approve it.",true);
-        e.target.reset(); loadAll();
+        try{sessionStorage.setItem("qrc_last_receipt",JSON.stringify(submitted));}catch(err){}
+        go("portal/fees-submitted");
       },function(err){
         btn.disabled=false;
         dashMsg("fees-msg","Could not submit receipt. "+(err.message||"Please try again."));
@@ -2024,6 +2027,50 @@ function pageFees(){
     loadAll();
   });
 }
+
+/* Fresh success page after a transfer receipt is submitted, so the
+   confirmation is unmissable instead of a small note at the top of
+   the Fees page. Details are kept in sessionStorage so a refresh
+   on this page still shows them; a direct visit with no recent
+   submission shows the same page without invented details. */
+function pageReceiptSubmitted(){
+  var d=null;
+  try{ d=JSON.parse(sessionStorage.getItem("qrc_last_receipt")||"null"); }catch(e){ d=null; }
+  function row(label,value){
+    return value?'<div class="receipt-success-row"><span>'+esc(label)+'</span><b>'+esc(value)+'</b></div>':"";
+  }
+  var dateText="";
+  if(d&&d.date){
+    var dt=new Date(d.date+"T00:00:00");
+    dateText=isNaN(dt)?d.date:dt.toLocaleDateString("en-NG",{day:"numeric",month:"long",year:"numeric"});
+  }
+  var details=d
+    ? '<div class="receipt-success-details">'+
+      row("Amount",money(d.amount))+
+      row("Category",d.category)+
+      row("Date paid",dateText)+
+      row("Session / Term",[d.session,d.term].filter(Boolean).join(" \u00b7 "))+
+      row("Transfer reference",d.reference)+
+      '<div class="receipt-success-row"><span>Status</span>'+
+      '<span class="receipt-pending-pill"><span class="receipt-pending-dot" aria-hidden="true"></span>Pending approval</span></div>'+
+      '</div>'
+    : '<p class="receipt-success-text">Your receipt is with the school office for review. '+
+      'You can see it any time under Payment History on the Fees page.</p>';
+  portalChrome("fees",
+    '<div class="receipt-success-wrap"><section class="card receipt-success-card" aria-live="polite">'+
+    '<div class="receipt-tick" aria-hidden="true"><svg viewBox="0 0 52 52" focusable="false">'+
+    '<circle class="receipt-tick-circle" cx="26" cy="26" r="24" fill="none"/>'+
+    '<path class="receipt-tick-check" fill="none" d="M14 27l8 8 16-17"/></svg></div>'+
+    '<h2 class="sans receipt-success-title">Receipt Submitted</h2>'+
+    '<p class="receipt-success-text">Thank you. The school office will review and approve it. '+
+    'Your balance will update once it is approved.</p>'+
+    details+
+    '<div class="receipt-success-actions">'+
+    '<a class="btn" href="#/portal/'+(isAdmin()?"payments-admin":"fees")+'">'+(isAdmin()?"Back to Payments":"Back to Fees")+'</a>'+
+    '<a class="btn alt" href="#/portal/dashboard">Go to Dashboard</a>'+
+    '</div></section></div>');
+}
+
 function pagePaymentsAdmin(){
   portalChrome("payments-admin",
     '<h2 class="sans">Payments</h2><div id="pay-msg"></div>'+
@@ -2541,7 +2588,7 @@ function portalPage(section){
     return;
   }
   section=section||"dashboard";
-  var allowed=(PORTAL_NAV[role]||[]).some(function(n){return n[0]===section;});
+  var allowed=section==="fees-submitted"||(PORTAL_NAV[role]||[]).some(function(n){return n[0]===section;});
   if(!allowed) section="dashboard";
 
   if(section==="dashboard"){
@@ -2625,6 +2672,7 @@ function portalPage(section){
   if(section==="my-results"||section==="child-results") return pageMyResults(section);
   if(section==="my-attendance") return pageMyAttendance(section);
   if(section==="fees") return pageFees();
+  if(section==="fees-submitted") return pageReceiptSubmitted();
   if(section==="payments-admin"&&isAdmin()) return pagePaymentsAdmin();
   if(section==="resources") return pageResources();
   if(section==="online-classes") return pageOnlineClasses();
