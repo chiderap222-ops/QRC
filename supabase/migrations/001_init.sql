@@ -9,6 +9,7 @@
 -- calling the RPC directly is rejected. Codes stored only as SHA-256 hash.
 
 create extension if not exists pgcrypto;
+set check_function_bodies = off;
 
 -- ---------- helpers ----------
 create or replace function public.has_role(p_role text)
