@@ -712,3 +712,71 @@ header.site{position:sticky!important;top:0!important;z-index:70!important}
   .reg-crest{width:64px;height:64px}
   .reg-photo-preview{width:104px;height:104px}
 }
+
+/* Admission numbers: admin assign controls */
+.assign-row{display:flex;gap:.5rem;align-items:center;min-width:230px}
+.assign-row input{flex:1;min-width:0;min-height:42px}
+.assign-row .btn{flex:none;min-height:42px}
+
+/* Portal sidebar close icon + overlay (mobile, all portals) */
+.side{position:relative}
+.side-close{display:none}
+.side-overlay{display:none}
+@media(max-width:820px){
+  body.side-open{overflow:hidden}
+  .side{z-index:90;padding-top:3.4rem}
+  .side-close{
+    display:grid;place-items:center;position:absolute;top:.8rem;right:.8rem;
+    width:44px;height:44px;border-radius:50%;border:1px solid rgba(255,255,255,.35);
+    background:rgba(255,255,255,.12);color:#fff;font-size:1.7rem;line-height:1;
+    cursor:pointer;font-family:var(--sans);
+  }
+  .side-close:hover,.side-close:focus-visible{background:rgba(255,255,255,.24)}
+  .side-overlay{
+    display:block;position:fixed;inset:0;z-index:85;background:rgba(43,8,19,.55);
+    opacity:0;pointer-events:none;transition:opacity .25s;
+  }
+  .side-overlay.show{opacity:1;pointer-events:auto}
+  .main{padding:1rem}
+  .assign-row{min-width:200px}
+}
+@media print{.side-overlay,.side-close{display:none!important}}
+
+/* Student registration mobile polish: no sideways overflow,
+   one clear column, photo preview and button stack neatly. */
+.reg-wrap{width:100%;min-width:0}
+.reg-card,.reg-group,.reg-head{min-width:0}
+.reg-group{min-inline-size:0}
+.reg-head>div{min-width:0}
+.reg-eyebrow{overflow-wrap:break-word}
+.adm-field input,.adm-field select,.adm-field textarea{max-width:100%}
+@media(max-width:640px){
+  .wrap{padding:1.1rem .8rem 2.6rem}
+  .reg-back{padding:.35rem 0;margin-bottom:.7rem}
+  .reg-card{padding:1.35rem 1rem;border-radius:18px}
+  .reg-head{gap:.85rem;margin-bottom:1.3rem}
+  .reg-crest{width:58px;height:58px}
+  .reg-eyebrow{font-size:.68rem;letter-spacing:.16em;line-height:1.6}
+  .reg-head h1{font-size:1.85rem;line-height:1.15}
+  .reg-sub{font-size:.96rem;line-height:1.6}
+  .reg-group{padding:1.35rem 0 .4rem}
+  .reg-group legend{font-size:1.3rem;max-width:100%}
+  .reg-card .adm-grid{grid-template-columns:minmax(0,1fr);gap:1rem;margin-top:.85rem}
+  .reg-card .adm-field,.reg-card .adm-field.adm-full{grid-column:1/-1;min-width:0}
+  .reg-card .adm-field label{font-size:.92rem;line-height:1.4}
+  .reg-card .adm-field input,.reg-card .adm-field select,.reg-card .adm-field textarea{
+    width:100%;min-height:52px;font-size:1rem;padding:.75rem .85rem;
+  }
+  .reg-photo{flex-direction:column;align-items:flex-start;gap:.85rem}
+  .reg-photo-preview{width:112px;height:112px}
+  .reg-photo>span{display:block;width:100%}
+  .reg-photo .btn{width:100%;min-height:50px;display:flex;align-items:center;justify-content:center}
+  .reg-photo-help{max-width:none}
+  .reg-submit{min-height:56px;width:100%;font-size:1rem}
+  .reg-login-link{line-height:1.6}
+}
+@media(max-width:380px){
+  .reg-card{padding:1.15rem .85rem}
+  .reg-head h1{font-size:1.65rem}
+  .reg-photo-preview{width:104px;height:104px}
+}

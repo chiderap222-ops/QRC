@@ -426,6 +426,13 @@ function admSelect(id,options,attrs){
   return '<select id="'+id+'" '+(attrs||'')+'><option value="">Select</option>'+
     options.map(function(o){return '<option value="'+esc(o)+'">'+esc(o)+'</option>';}).join("")+'</select>';
 }
+/* Admission-number checks (migration 007). The RPCs return only
+   true/false, never another student's record. If 007 has not been
+   run yet the function is missing; other errors fail closed. */
+function rpcFunctionMissing(error){
+  return !!error && (error.code==="PGRST202" || error.code==="42883" ||
+    /could not find the function|function .* does not exist/i.test(error.message||""));
+}
 function pageAdmissions(){
   var steps=[
     ["1","Call or Visit","Call the school office or visit us at St Edward\u2019s Catholic Church, Eziowelle, to ask about admission into junior and senior secondary classes."],
@@ -591,7 +598,33 @@ function submitAdmission(e){
   }
   var d=checked.data, reference=admissionReference();
   var submit=document.getElementById("adm-submit"), check=document.getElementById("adm-check");
-  submit.disabled=true; check.disabled=true; submit.textContent="Submitting...";
+  submit.disabled=true; check.disabled=true; submit.textContent="Checking...";
+  msg.innerHTML='<div class="msg info">Checking our records. Please wait...</div>';
+  /* Cross-check first: an existing/registered student (or a child
+     with a live application) cannot apply again and end up with a
+     second admission number. Boolean-only RPC, no record is shown. */
+  sb.rpc("check_existing_student",{
+    p_full_name:[d.first,d.middle,d.last].filter(Boolean).join(" "),
+    p_dob:d.dob||null,p_guardian_phone:d.phone,p_email:d.email||null
+  }).then(function(r){
+    if(r.data===true){
+      submit.disabled=false; check.disabled=false; submit.textContent="Submit Application";
+      msg.innerHTML='<div class="msg err">Our records show this student is already registered with the school, or already has an admission application. A student cannot have two admission numbers. Please sign in on the Portal, or contact the school office on '+esc(SCHOOL.phone)+' if you believe this is a mistake.</div>';
+      msg.scrollIntoView({behavior:"smooth",block:"center"});
+      return;
+    }
+    if(r.error && !rpcFunctionMissing(r.error)){
+      submit.disabled=false; check.disabled=false; submit.textContent="Submit Application";
+      msg.innerHTML='<div class="msg err">We could not check our records just now. Please try again, or contact the school office on '+esc(SCHOOL.phone)+'.</div>';
+      return;
+    }
+    proceedAdmission();
+  },function(){
+    submit.disabled=false; check.disabled=false; submit.textContent="Submit Application";
+    msg.innerHTML='<div class="msg err">We could not check our records just now. Please check your connection and try again, or contact the school office on '+esc(SCHOOL.phone)+'.</div>';
+  });
+  function proceedAdmission(){
+  submit.textContent="Submitting...";
   msg.innerHTML='<div class="msg info">Sending your application. Please wait...</div>';
   var passportPath=null, passportStored=false, passportReadError=null;
   function finish(ok,note){
@@ -660,6 +693,7 @@ function submitAdmission(e){
        columns so no application is lost. */
     legacyInsert(passportStored?"":"Please bring the student\u2019s passport photograph to the school office.");
   });
+  }
 }
 function val(id){return document.getElementById(id).value.trim();}
 function pageNews(){
@@ -894,6 +928,30 @@ function setupAvatarUpload(name,successNote){
     });
   });
 }
+/* Student's own admission number (dashboard + My Profile). */
+function admissionNumberHtml(number){
+  return number
+    ? '<p class="sans" style="margin:0">Admission number<br><b style="font-size:1.25rem;color:#7a1230">'+esc(number)+'</b></p>'
+    : '<p class="sans" style="margin:0"><b>Admission number pending</b><br>The school office will assign your admission number. It will appear here once assigned.</p>';
+}
+function loadStudentAdmissionNumber(elId){
+  var el=document.getElementById(elId); if(!el||!state.user) return;
+  var meta=state.user.user_metadata||{};
+  el.innerHTML=admissionNumberHtml(meta.admission_number||null);
+  sb.from("student_details").select("admission_number,admission_number_status")
+    .eq("user_id",state.user.id).maybeSingle().then(function(r){
+      var box=document.getElementById(elId); if(!box) return;
+      if(r.data) box.innerHTML=admissionNumberHtml(r.data.admission_number||null);
+      else if(r.error){
+        /* Before migration 007 the status column may not exist. */
+        sb.from("student_details").select("admission_number")
+          .eq("user_id",state.user.id).maybeSingle().then(function(r2){
+            var b2=document.getElementById(elId);
+            if(b2&&r2.data) b2.innerHTML=admissionNumberHtml(r2.data.admission_number||null);
+          });
+      }
+    });
+}
 function pageProfile(){
   var name=(state.profile&&state.profile.full_name)||"";
   var avatar=state.profile&&state.profile.avatar_url;
@@ -902,7 +960,9 @@ function pageProfile(){
     '<h2 class="sans">My Profile</h2>'+
     '<div class="card" style="margin-bottom:1rem"><p class="sans" style="margin:0"><b>'+esc(name||"QRC user")+'</b><br>'+
     esc(state.user?state.user.email:"")+'<br><span class="tag">'+esc((role||"").replace("_"," "))+'</span></p></div>'+
+    (hasRole("student")?'<div class="card" id="student-admission-number" style="margin-bottom:1rem">'+admissionNumberHtml((state.user.user_metadata||{}).admission_number||null)+'</div>':"")+
     avatarCardHtml(name,avatar));
+  if(hasRole("student")) loadStudentAdmissionNumber("student-admission-number");
   setupAvatarUpload(name,"");
 }
 
@@ -1140,7 +1200,9 @@ function pageStudentRegister() {
       admField("reg-address", "Home address", admInput("reg-address", 'maxlength="500" autocomplete="street-address"')) +
     '</div></fieldset>' +
     '<fieldset class="reg-group"><legend>Portal account</legend><div class="adm-grid">' +
-      admField("reg-admission", "Admission number (if you have one)", admInput("reg-admission", 'maxlength="40" autocomplete="off"')) +
+      '<div class="adm-field"><label for="reg-admission">Admission number (if you have one)</label>' +
+        admInput("reg-admission", 'maxlength="40" autocomplete="off" aria-describedby="reg-admission-help"') +
+        '<small class="adm-help" id="reg-admission-help">If you already have an admission number, enter it. If not, leave blank and the school office will assign one.</small></div>' +
       admField("reg-email", "Email *", admInput("reg-email", 'type="email" required maxlength="160" autocomplete="email"')) +
       admField("reg-pass", "Password *", admInput("reg-pass", 'type="password" required minlength="6" autocomplete="new-password"')) +
       admField("reg-pass2", "Confirm password *", admInput("reg-pass2", 'type="password" required minlength="6" autocomplete="new-password"')) +
@@ -1225,9 +1287,38 @@ function pageStudentRegister() {
       guardian_email: val("reg-guardian-email") || null,
       home_address: val("reg-address") || null
     };
-    var meta = { full_name: details.full_name, requested_role: "student" };
+    var meta = { full_name: details.full_name, requested_role: "student",
+      admission_number_status: details.admission_number ? "assigned" : "pending" };
     Object.keys(details).forEach(function (k) { if (details[k] != null && k !== "full_name") meta[k] = details[k]; });
     var blob = photoBlob;
+    /* Existing students enter their number; it must not already
+       belong to another student. Blank is fine: the office assigns
+       one later (status pending). Boolean-only check. */
+    if (details.admission_number) {
+      btn.disabled = true;
+      msg.innerHTML = '<div class="msg info">Checking admission number...</div>';
+      sb.rpc("admission_number_taken", { p_number: details.admission_number }).then(function (r) {
+        if (r.data === true) {
+          btn.disabled = false;
+          msg.innerHTML = '<div class="msg err">That admission number is already registered to another student. Please check the number, or leave it blank and contact the school office so they can confirm your correct admission number.</div>';
+          document.getElementById("reg-admission").focus();
+          window.scrollTo(0, 0);
+          return;
+        }
+        if (r.error && !rpcFunctionMissing(r.error)) {
+          btn.disabled = false;
+          msg.innerHTML = '<div class="msg err">We could not check that admission number just now. Please try again, or leave it blank and the school office will assign one.</div>';
+          return;
+        }
+        createStudentAccount();
+      }, function () {
+        btn.disabled = false;
+        msg.innerHTML = '<div class="msg err">We could not check that admission number just now. Please check your connection and try again, or leave it blank and the school office will assign one.</div>';
+      });
+    } else {
+      createStudentAccount();
+    }
+    function createStudentAccount() {
     finishSignup("student", meta, val("reg-email"), document.getElementById("reg-pass").value,
       function (uid) {
         /* Passport first, then the details row. If migration 006 has
@@ -1243,6 +1334,7 @@ function pageStudentRegister() {
       },
       msg, btn,
       "Your details are saved with your account; add your passport photograph in your portal under My Profile after signing in.");
+    }
   });
 }
 
@@ -1339,12 +1431,31 @@ function portalChrome(active, body){
   var nav=(PORTAL_NAV[role]||[]).map(function(n){
     return '<a href="#/portal/'+n[0]+'" class="'+(active===n[0]?"on":"")+'">'+n[1]+"</a>";
   }).join("");
-  app.innerHTML='<div class="portal"><aside class="side '+(isSuper()?"super":"")+'" id="side">'+
+  app.innerHTML='<div class="portal"><div class="side-overlay" id="side-overlay" aria-hidden="true"></div>'+
+  '<aside class="side '+(isSuper()?"super":"")+'" id="side" aria-label="Portal menu">'+
+  '<button type="button" class="side-close" id="side-close" aria-label="Close menu">&times;</button>'+
   '<img class="crest" src="'+(window.QRC_LOGO||"")+'" alt="QRC school crest"><p><b>'+esc(SCHOOL.short)+'</b><br><span class="role">'+esc((role||"no role").replace("_"," "))+'</span></p>'+
   '<p style="font-size:.88rem;opacity:.9">'+esc(state.profile?state.profile.full_name:(state.user?state.user.email:""))+'</p>'+
   nav+'<hr style="opacity:.3"><a href="#/">Public Website</a><a href="#" id="logout">Sign Out</a></aside>'+
-  '<div class="main"><button class="btn small burger noprint" id="burger" aria-label="Open menu">Menu</button>'+body+"</div></div>";
-  document.getElementById("burger").addEventListener("click",function(){document.getElementById("side").classList.toggle("open");});
+  '<div class="main"><button class="btn small burger noprint" id="burger" aria-label="Open menu" aria-controls="side" aria-expanded="false">Menu</button>'+body+"</div></div>";
+  var side=document.getElementById("side"), overlay=document.getElementById("side-overlay"),
+      burger=document.getElementById("burger");
+  function setSide(open){
+    side.classList.toggle("open",open);
+    overlay.classList.toggle("show",open);
+    burger.setAttribute("aria-expanded",open?"true":"false");
+    burger.setAttribute("aria-label",open?"Close menu":"Open menu");
+    document.body.classList.toggle("side-open",open);
+  }
+  burger.addEventListener("click",function(){setSide(!side.classList.contains("open"));});
+  document.getElementById("side-close").addEventListener("click",function(){setSide(false);burger.focus();});
+  overlay.addEventListener("click",function(){setSide(false);});
+  side.addEventListener("click",function(e){
+    if(e.target.closest&&e.target.closest("a")) setSide(false);
+  });
+  side.addEventListener("keydown",function(e){
+    if(e.key==="Escape"){setSide(false);burger.focus();}
+  });
   document.getElementById("logout").addEventListener("click",function(e){
     e.preventDefault();sb.auth.signOut().then(function(){state.user=null;state.roles=[];state.profile=null;go("");render();});
   });
@@ -1359,6 +1470,98 @@ function fillCount(table,id,filter){
   var q=sb.from(table).select("id",{count:"exact",head:true});
   if(filter) q=filter(q);
   q.then(function(r){var el=document.getElementById("stat-"+id);if(el)el.textContent=(r.count==null?"–":r.count);});
+}
+
+/* Admin / Super Admin: student registrations + admission numbers.
+   Pending students get an office-assigned number here (automatic
+   QRC/<year>/<sequence>, or a manual number). A student who already
+   has a number cannot be given a second one. */
+function pageAdminStudents(){
+  portalChrome("students",
+    '<h2 class="sans">Students</h2><div id="students-msg" aria-live="polite"></div>'+
+    '<div class="card" style="margin-bottom:1rem"><h3>Student Registrations</h3>'+
+    '<p class="sans">Students who registered without an admission number show as <b>Pending</b>. '+
+    'Tap Assign to generate one automatically, or type the office number first and then tap Assign.</p>'+
+    '<label for="students-search">Search registrations</label>'+
+    '<input id="students-search" type="search" placeholder="Name, class, admission number or guardian phone" autocomplete="off">'+
+    '<div id="student-registrations" style="margin-top:1rem">'+emptyBox("Loading...")+'</div></div>'+
+    '<div class="card"><h3>Official Student Records</h3><div id="official-students">'+emptyBox("Loading...")+'</div></div>');
+
+  var registrations=[];
+  var box=document.getElementById("student-registrations");
+  var msg=document.getElementById("students-msg");
+
+  function statusOf(r){return r.admission_number?"assigned":(r.admission_number_status||"pending");}
+  function renderRegistrations(){
+    var q=(document.getElementById("students-search").value||"").trim().toLowerCase();
+    var rows=registrations.filter(function(r){
+      if(!q) return true;
+      return [r.full_name,r.current_class,r.admission_number,r.guardian_name,r.guardian_phone,statusOf(r)]
+        .join(" ").toLowerCase().indexOf(q)>=0;
+    });
+    if(!registrations.length){box.innerHTML=emptyBox("No student registrations yet.");return;}
+    if(!rows.length){box.innerHTML=emptyBox("No registrations match that search.");return;}
+    box.innerHTML='<div class="tablewrap"><table><thead><tr><th>Student</th><th>Class</th><th>Admission number</th><th>Guardian</th><th>Assign number</th></tr></thead><tbody>'+
+      rows.map(function(r){
+        var pending=!r.admission_number;
+        return '<tr><td><b>'+esc(r.full_name||"")+'</b></td><td>'+esc(r.current_class||"")+'</td>'+
+          '<td>'+(pending?'<span class="tag rose">Pending</span>':'<b>'+esc(r.admission_number)+'</b>')+'</td>'+
+          '<td>'+esc(r.guardian_name||"")+(r.guardian_phone?'<br>'+esc(r.guardian_phone):"")+'</td>'+
+          '<td>'+(pending
+            ? '<span class="assign-row"><input id="assign-'+esc(r.user_id)+'" maxlength="40" placeholder="Manual number (optional)" aria-label="Manual admission number for '+esc(r.full_name||"student")+'">'+
+              '<button type="button" class="btn small" data-assign="'+esc(r.user_id)+'">Assign</button></span>'
+            : '<span class="sans">Assigned</span>')+'</td></tr>';
+      }).join("")+'</tbody></table></div>';
+  }
+  document.getElementById("students-search").addEventListener("input",renderRegistrations);
+  box.addEventListener("click",function(e){
+    var btn=e.target.closest?e.target.closest("[data-assign]"):null;
+    if(!btn) return;
+    var uid=btn.getAttribute("data-assign");
+    var input=document.getElementById("assign-"+uid);
+    var manual=input?input.value.trim():"";
+    btn.disabled=true; btn.textContent="Assigning...";
+    sb.rpc("assign_admission_number",{p_student_user_id:uid,p_number:manual||null}).then(function(r){
+      if(r.error){
+        btn.disabled=false; btn.textContent="Assign";
+        msg.innerHTML='<div class="msg err">'+esc(rpcFunctionMissing(r.error)
+          ? "Admission number assignment is not switched on yet. Run migration 007 in Supabase, then try again."
+          : (r.error.message||"Could not assign the admission number."))+'</div>';
+        return;
+      }
+      registrations.forEach(function(row){
+        if(row.user_id===uid){row.admission_number=r.data;row.admission_number_status="assigned";}
+      });
+      msg.innerHTML='<div class="msg ok">Admission number <b>'+esc(r.data)+'</b> assigned. The student will see it on their dashboard.</div>';
+      renderRegistrations();
+    },function(){
+      btn.disabled=false; btn.textContent="Assign";
+      msg.innerHTML='<div class="msg err">Could not assign the admission number. Check your connection and try again.</div>';
+    });
+  });
+
+  function loadRegistrations(withStatus){
+    var cols="user_id,full_name,current_class,admission_number,guardian_name,guardian_phone,created_at"+
+      (withStatus?",admission_number_status":"");
+    return sb.from("student_details").select(cols)
+      .order("created_at",{ascending:false}).limit(200).then(function(r){
+        if(r.error&&withStatus) return loadRegistrations(false);
+        if(r.error){box.innerHTML=emptyBox("Student registrations could not be loaded.");return;}
+        registrations=r.data||[];
+        renderRegistrations();
+      });
+  }
+  loadRegistrations(true);
+
+  sb.from("students").select("admission_number,full_name,gender,date_of_birth,status")
+    .order("full_name").limit(100).then(function(r){
+      var el=document.getElementById("official-students"); if(!el) return;
+      if(r.error||!r.data||!r.data.length){el.innerHTML=emptyBox("No official student records yet.");return;}
+      el.innerHTML='<div class="tablewrap"><table><thead><tr><th>Admission number</th><th>Student</th><th>Gender</th><th>Date of birth</th><th>Status</th></tr></thead><tbody>'+
+        r.data.map(function(row){
+          return '<tr><td><b>'+esc(row.admission_number)+'</b></td><td>'+esc(row.full_name)+'</td><td>'+esc(row.gender||"")+'</td><td>'+esc(row.date_of_birth||"")+'</td><td>'+esc(row.status||"")+'</td></tr>';
+        }).join("")+'</tbody></table></div>';
+    });
 }
 function portalPage(section){
   if(!configured) return setupScreen();
@@ -1378,12 +1581,15 @@ function portalPage(section){
       : role==="teacher" ? [["My class assignments","assign"],["Announcements","ann"]]
       : [["Announcements","ann"],["Upcoming events","ev"]];
     portalChrome(section,'<h2 class="sans">Welcome'+(state.profile?", "+esc(state.profile.full_name.split(" ")[0]):"")+'</h2>'+
-      '<p class="sans">'+esc(SCHOOL.name)+' · '+esc(SCHOOL.motto)+'</p>'+statCards(cards)+
+      '<p class="sans">'+esc(SCHOOL.name)+' · '+esc(SCHOOL.motto)+'</p>'+
+      (hasRole("student")&&!isAdmin()?'<div class="card" id="student-admission-number" style="margin-bottom:1rem">'+admissionNumberHtml((state.user.user_metadata||{}).admission_number||null)+'</div>':"")+
+      statCards(cards)+
       '<div id="dash-ann">'+emptyBox("No announcements yet.")+'</div>');
     if(isAdmin()){fillCount("students","students");fillCount("user_roles","teachers",function(q){return q.eq("role","teacher");});
       fillCount("classes","classes");fillCount("admission_applications","apps",function(q){return q.eq("status","new");});}
     if(role==="teacher") fillCount("teacher_assignments","assign",function(q){return q.eq("teacher_id",state.user.id);});
     fillCount("announcements","ann"); fillCount("events","ev");
+    if(hasRole("student")&&!isAdmin()) loadStudentAdmissionNumber("student-admission-number");
     loadAnnouncements("dash-ann");
     return;
   }
@@ -1430,10 +1636,11 @@ function portalPage(section){
     });
     return;
   }
-  if(section==="students"||section==="teachers"||section==="classes"){
+  if(section==="students"&&isAdmin()) return pageAdminStudents();
+  if(section==="teachers"||section==="classes"){
     portalChrome(section,'<h2 class="sans">'+esc(section==="classes"?"Classes and Subjects":section[0].toUpperCase()+section.slice(1))+'</h2><div id="list">'+emptyBox("Loading...")+"</div>"+
       '<p class="sans">Full create and edit screens for this module are in the next build phase. Records already in the database are listed here.</p>');
-    var table=section==="students"?"students":section==="classes"?"classes":"profiles";
+    var table=section==="classes"?"classes":"profiles";
     var q=sb.from(table).select("*").limit(100);
     q.then(function(r){
       var el=document.getElementById("list");
