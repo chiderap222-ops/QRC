@@ -992,3 +992,8 @@ header.site{position:sticky!important;top:0!important;z-index:70!important}
 .code-actions{display:flex;gap:.6rem;flex-wrap:wrap}
 .code-preview{width:100%;margin-top:.6rem;font-family:ui-monospace,Consolas,monospace;font-size:.95rem;letter-spacing:.04em}
 @media(max-width:520px){.code-actions .btn{flex:1 1 100%;min-height:50px}}
+
+/* Score entry table (migration 012) */
+.score-table input[type="number"]{width:92px;min-height:44px;text-align:center}
+.score-table td,.score-table th{vertical-align:middle}
+@media(max-width:520px){.score-table input[type="number"]{width:76px}}

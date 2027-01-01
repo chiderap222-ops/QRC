@@ -1447,8 +1447,8 @@ function loadSession(){
 
 /* ---------- portal ---------- */
 var PORTAL_NAV={
-  super_admin:[["dashboard","Dashboard"],["admins","Admin Accounts"],["codes","Result Codes"],["students","Students"],["teachers","Teachers"],["classes","Classes and Subjects"],["subject-registration","Subject Registration"],["resources","Learning Resources"],["online-classes","Online Classes"],["payments-admin","Payments"],["results-admin","Results"],["announcements","Announcements"],["events-admin","Events"],["admissions-admin","Admissions"],["reviews-admin","Parent Reviews"],["settings","School Settings"],["audit","Audit Logs"],["profile","My Profile"]],
-  admin:[["dashboard","Dashboard"],["students","Students"],["teachers","Teachers"],["classes","Classes and Subjects"],["subject-registration","Subject Registration"],["resources","Learning Resources"],["online-classes","Online Classes"],["payments-admin","Payments"],["attendance","Attendance"],["results-admin","Results"],["announcements","Announcements"],["events-admin","Events"],["admissions-admin","Admissions"],["reviews-admin","Parent Reviews"],["settings","School Settings"],["content","Website Content"],["profile","My Profile"]],
+  super_admin:[["dashboard","Dashboard"],["admins","Admin Accounts"],["codes","Result Codes"],["students","Students"],["teachers","Teachers"],["classes","Classes and Subjects"],["subject-registration","Subject Registration"],["resources","Learning Resources"],["online-classes","Online Classes"],["payments-admin","Payments"],["scores","Enter Scores"],["results-admin","Results"],["announcements","Announcements"],["events-admin","Events"],["admissions-admin","Admissions"],["reviews-admin","Parent Reviews"],["settings","School Settings"],["audit","Audit Logs"],["profile","My Profile"]],
+  admin:[["dashboard","Dashboard"],["students","Students"],["teachers","Teachers"],["classes","Classes and Subjects"],["subject-registration","Subject Registration"],["resources","Learning Resources"],["online-classes","Online Classes"],["payments-admin","Payments"],["scores","Enter Scores"],["attendance","Attendance"],["results-admin","Results"],["announcements","Announcements"],["events-admin","Events"],["admissions-admin","Admissions"],["reviews-admin","Parent Reviews"],["settings","School Settings"],["content","Website Content"],["profile","My Profile"]],
   teacher:[["dashboard","Dashboard"],["my-classes","My Classes"],["subject-registration","Subject Registration"],["resources","Learning Resources"],["online-classes","Online Classes"],["attendance","Attendance"],["scores","Enter Scores"],["timetable","Timetable"],["announcements","Announcements"],["profile","My Profile"]],
   student:[["dashboard","Dashboard"],["my-results","My Results"],["my-attendance","Attendance"],["fees","Fees"],["online-classes","Online Classes"],["resources","Learning Resources"],["subject-registration","Subject Registration"],["timetable","Timetable"],["announcements","Announcements"],["profile","My Profile"]],
   parent:[["dashboard","My Children"],["child-results","Child Results"],["my-attendance","Attendance"],["fees","Fees"],["resources","Learning Resources"],["online-classes","Online Classes"],["announcements","Announcements"],["my-review","Write a Review"],["profile","My Profile"]]
@@ -1699,8 +1699,15 @@ function brandedResultHtml(d){
   var totals=subjects.map(function(s){return Number(s.total);}).filter(function(n){return !isNaN(n);});
   var sum=totals.reduce(function(a,b){return a+b;},0);
   var avg=totals.length?(sum/totals.length):0;
+  var scheme=d.mark_scheme||{};
+  var first=subjects[0]||{};
+  var hasAssignment=subjects.some(function(s){return s.assignment!=null||s.assignment_max!=null;});
+  var caMax=scheme.ca_max!=null?scheme.ca_max:(first.ca_max!=null?first.ca_max:(hasAssignment?20:30));
+  var asMax=scheme.assignment_max!=null?scheme.assignment_max:(first.assignment_max!=null?first.assignment_max:(hasAssignment?20:null));
+  var exMax=scheme.exam_max!=null?scheme.exam_max:(first.exam_max!=null?first.exam_max:(hasAssignment?60:70));
   var rows=subjects.map(function(s){
     return "<tr><td>"+esc(s.subject)+"</td><td>"+esc(s.ca==null?"":s.ca)+"</td><td>"+
+      esc(s.assignment==null?"\u2014":s.assignment)+"</td><td>"+
       esc(s.exam==null?"":s.exam)+"</td><td><b>"+esc(s.total==null?"":s.total)+"</b></td><td>"+
       esc(s.grade||gradeFor(s.total))+"</td><td>"+esc(s.remark||"")+"</td></tr>";
   }).join("");
@@ -1715,8 +1722,8 @@ function brandedResultHtml(d){
   '<span><b>Class:</b> '+esc(d.class_name||"")+'</span>'+
   '<span><b>Session:</b> '+esc(d.session_name||"")+'</span>'+
   '<span><b>Term:</b> '+esc(d.term_name||"")+'</span></div>'+
-  '<div class="tablewrap"><table><thead><tr><th>Subject</th><th>CA (30)</th><th>Exam (70)</th><th>Total (100)</th><th>Grade</th><th>Remark</th></tr></thead><tbody>'+
-  (rows||'<tr><td colspan="6">No subjects recorded.</td></tr>')+"</tbody></table></div>"+
+  '<div class="tablewrap"><table><thead><tr><th>Subject</th><th>CA ('+esc(caMax)+')</th><th>Assignment ('+esc(asMax==null?"\u2014":asMax)+')</th><th>Exam ('+esc(exMax)+')</th><th>Total (100)</th><th>Grade</th><th>Remark</th></tr></thead><tbody>'+
+  (rows||'<tr><td colspan="7">No subjects recorded.</td></tr>')+"</tbody></table></div>"+
   '<div class="result-summary sans"><span><b>Total:</b> '+esc(sum)+'</span>'+
   '<span><b>Average:</b> '+esc(avg?avg.toFixed(1):"")+'</span>'+
   '<span><b>Position:</b> '+esc(d.position||"\u2014")+'</span></div>'+
@@ -2605,6 +2612,450 @@ function pageSubjectRegistration(){
   });
 }
 
+/* ----- teacher subject assignment + score entry (migration 012) ----- */
+function markSchemeOf(settings){
+  settings=settings||{};
+  return {
+    ca:settings.ca_max!=null?Number(settings.ca_max):20,
+    assignment:settings.assignment_max!=null?Number(settings.assignment_max):20,
+    exam:settings.exam_max!=null?Number(settings.exam_max):60
+  };
+}
+function pageAdminTeachers(){
+  portalChrome("teachers",
+    '<h2 class="sans">Teachers</h2><div id="teachers-msg" aria-live="polite"></div>'+
+    '<div class="card" style="margin-bottom:1rem"><h3>Assign Subjects to a Teacher</h3>'+
+    '<p class="sans">Admin and Super Admin can assign subjects. A teacher can enter scores only for subjects assigned here.</p>'+
+    '<label for="teacher-search">Search teacher</label>'+
+    '<input id="teacher-search" type="search" placeholder="Name or email" autocomplete="off">'+
+    '<label for="assign-teacher">Teacher</label>'+
+    '<select id="assign-teacher"><option value="">Loading teachers...</option></select>'+
+    '<label for="assign-class">Class (optional)</label>'+
+    '<select id="assign-class">'+classOptions("","All classes")+'</select>'+
+    '<div class="subject-grid" id="assign-subjects">'+DASH_SUBJECTS.map(function(sub){
+      return '<label class="subject-check"><input type="checkbox" value="'+esc(sub)+'"> <span>'+esc(sub)+"</span></label>";
+    }).join("")+"</div>"+
+    '<p style="margin-top:1rem"><button type="button" class="btn" id="assign-save">Assign Selected Subjects</button></p></div>'+
+    '<div class="card"><h3>Current Subject Assignments</h3><div id="teacher-assignments">'+
+    emptyBox("Loading...")+"</div></div>");
+  var teachers=[], assignments=[];
+  var teacherSel=document.getElementById("assign-teacher");
+  function teacherLabel(t){
+    return (t.full_name?t.full_name+" — ":"")+t.email;
+  }
+  function renderTeacherOptions(){
+    var q=(document.getElementById("teacher-search").value||"").trim().toLowerCase();
+    var shown=teachers.filter(function(t){
+      return !q||teacherLabel(t).toLowerCase().indexOf(q)>=0;});
+    teacherSel.innerHTML=shown.length
+      ? shown.map(function(t){
+          return '<option value="'+esc(t.user_id)+'">'+esc(teacherLabel(t))+"</option>";}).join("")
+      : '<option value="">No teacher matches that search</option>';
+  }
+  function renderAssignments(){
+    var box=document.getElementById("teacher-assignments"); if(!box) return;
+    if(!assignments.length){
+      box.innerHTML=emptyBox("No subjects assigned to teachers yet."); return;
+    }
+    var byId={}; teachers.forEach(function(t){byId[t.user_id]=t;});
+    box.innerHTML='<div class="tablewrap"><table><thead><tr><th>Teacher</th><th>Subject</th><th>Class</th><th></th></tr></thead><tbody>'+
+      assignments.map(function(a){
+        var t=byId[a.teacher_user_id];
+        return "<tr><td>"+esc(t?teacherLabel(t):"Teacher")+"</td><td><b>"+
+          esc(a.subject_name)+"</b></td><td>"+esc(a.class_name||"All classes")+
+          '</td><td><button type="button" class="btn small alt" data-remove-assignment="'+
+          esc(a.id)+'">Remove</button></td></tr>';
+      }).join("")+"</tbody></table></div>";
+  }
+  function loadAssignments(){
+    return sb.from("teacher_subjects").select("*")
+      .order("subject_name").limit(1000).then(function(r){
+        var box=document.getElementById("teacher-assignments"); if(!box) return;
+        if(r.error){
+          box.innerHTML=setupMissing(r.error)
+            ? emptyBox("Teacher subject assignment is being set up. Please try again after the school runs the latest update (migration 012).")
+            : emptyBox("Assignments could not be loaded.");
+          return;
+        }
+        assignments=r.data||[]; renderAssignments();
+      });
+  }
+  document.getElementById("teacher-search").addEventListener("input",renderTeacherOptions);
+  document.getElementById("teacher-assignments").addEventListener("click",function(e){
+    var btn=e.target.closest?e.target.closest("[data-remove-assignment]"):null;
+    if(!btn) return;
+    if(!confirm("Remove this subject assignment? The teacher will no longer enter scores for it.")) return;
+    btn.disabled=true;
+    sb.from("teacher_subjects").delete()
+      .eq("id",btn.getAttribute("data-remove-assignment")).then(function(r){
+        if(r.error){btn.disabled=false;dashMsg("teachers-msg","Could not remove assignment. "+(r.error.message||""));return;}
+        dashMsg("teachers-msg","Subject assignment removed.",true); loadAssignments();
+      });
+  });
+  document.getElementById("assign-save").addEventListener("click",function(){
+    var btn=this, teacherId=teacherSel.value, className=val("assign-class")||null;
+    var checked=Array.prototype.map.call(
+      document.querySelectorAll('#assign-subjects input[type="checkbox"]:checked'),
+      function(c){return c.value;});
+    if(!teacherId){dashMsg("teachers-msg","Select a teacher first.");return;}
+    if(!checked.length){dashMsg("teachers-msg","Tick at least one subject.");return;}
+    var existing={};
+    assignments.forEach(function(a){
+      if(a.teacher_user_id===teacherId&&(a.class_name||null)===className)
+        existing[a.subject_name.toLowerCase()]=true;
+    });
+    var toAdd=checked.filter(function(sub){return !existing[sub.toLowerCase()];});
+    if(!toAdd.length){
+      dashMsg("teachers-msg","Those subjects are already assigned to this teacher for that class.",true);
+      return;
+    }
+    btn.disabled=true;
+    sb.from("subjects").select("id,name").in("name",toAdd).then(function(r){
+      var ids={}; (r.data||[]).forEach(function(row){ids[row.name.toLowerCase()]=row.id;});
+      return sb.from("teacher_subjects").insert(toAdd.map(function(sub){
+        return {teacher_user_id:teacherId,subject_id:ids[sub.toLowerCase()]||null,
+          subject_name:sub,class_name:className,assigned_by:state.user.id};
+      }));
+    }).then(function(r){
+      btn.disabled=false;
+      if(r.error){
+        dashMsg("teachers-msg",setupMissing(r.error)
+          ? "Teacher subject assignment is not switched on yet. Run migration 012 in Supabase."
+          : "Could not assign subjects. "+(r.error.message||""));
+        return;
+      }
+      dashMsg("teachers-msg",toAdd.length+" subject(s) assigned. The teacher can now enter scores for them.",true);
+      loadAssignments();
+    },function(err){
+      btn.disabled=false; dashMsg("teachers-msg","Could not assign subjects. "+(err.message||""));
+    });
+  });
+  sb.rpc("list_teachers_for_assignment").then(function(r){
+    if(r.error){
+      teacherSel.innerHTML='<option value="">Teachers could not be loaded</option>';
+      dashMsg("teachers-msg",setupMissing(r.error)
+        ? "Teacher subject assignment is not switched on yet. Run migration 012 in Supabase."
+        : "Teachers could not be loaded. "+(r.error.message||""));
+    }else{
+      teachers=r.data||[];
+      if(!teachers.length)
+        teacherSel.innerHTML='<option value="">No teacher accounts yet</option>';
+      else renderTeacherOptions();
+    }
+    loadAssignments();
+  });
+}
+
+function pageMyClasses(){
+  portalChrome("my-classes",
+    '<h2 class="sans">My Classes</h2><p class="sans">Subjects assigned to you by Admin or Super Admin. You can enter scores for these subjects.</p>'+
+    '<div id="my-classes-box">'+emptyBox("Loading...")+"</div>");
+  sb.from("teacher_subjects").select("*").eq("teacher_user_id",state.user.id)
+    .order("subject_name").then(function(r){
+      var box=document.getElementById("my-classes-box"); if(!box) return;
+      if(r.error){
+        box.innerHTML=setupMissing(r.error)
+          ? emptyBox("Subject assignments are being set up. Please try again after the school runs the latest update (migration 012).")
+          : emptyBox("Your assignments could not be loaded.");
+        return;
+      }
+      if(!r.data||!r.data.length){
+        box.innerHTML=emptyBox("No subjects assigned yet. Ask Admin or Super Admin to assign your subjects under Teachers.");
+        return;
+      }
+      box.innerHTML='<div class="grid">'+r.data.map(function(a){
+        return '<div class="card"><h3>'+esc(a.subject_name)+'</h3><p class="sans">'+
+          esc(a.class_name||"All classes")+'</p><p><a class="btn small" href="#/portal/scores">Enter Scores</a></p></div>';
+      }).join("")+"</div>";
+    });
+}
+
+function pageEnterScores(){
+  portalChrome("scores",
+    '<h2 class="sans">Enter Scores</h2><div id="scores-msg" aria-live="polite"></div>'+
+    '<div class="card" style="margin-bottom:1rem"><p class="sans" id="scheme-note">Loading mark scheme...</p>'+
+    '<div class="dash-filters">'+
+    '<label>Subject<select id="score-subject"><option value="">Loading subjects...</option></select></label>'+
+    '<label>Class<select id="score-class">'+classOptions("","All classes")+'</select></label>'+
+    '<label>Session<select id="score-session">'+sessionOptions(admissionSessions()[0])+'</select></label>'+
+    '<label>Term<select id="score-term">'+termOptions("First Term")+'</select></label>'+
+    '</div><p><button type="button" class="btn" id="score-load">Load Students</button></p></div>'+
+    '<div id="scores-box">'+emptyBox("Choose a subject, then load students.")+"</div>");
+  var settings={}, scheme=markSchemeOf({}), students=[], existing={}, teacherAssignments=[];
+  function numOrNull(v){
+    v=String(v==null?"":v).trim(); if(v==="") return null;
+    var n=Number(v); return isNaN(n)?NaN:n;
+  }
+  function rowTotal(tr){
+    var vals=["ca","assignment","exam"].map(function(k){
+      var n=numOrNull(tr.querySelector('[data-score="'+k+'"]').value);
+      return n==null||isNaN(n)?0:n;
+    });
+    return vals[0]+vals[1]+vals[2];
+  }
+  function paintRow(tr){
+    var total=rowTotal(tr);
+    tr.querySelector("[data-total]").textContent=total;
+    tr.querySelector("[data-grade]").textContent=gradeFor(total);
+  }
+  function renderStudents(){
+    var box=document.getElementById("scores-box"); if(!box) return;
+    if(!students.length){
+      box.innerHTML=emptyBox("No students found for that subject and class. Students appear here when they register the subject, or when their class is selected.");
+      return;
+    }
+    box.innerHTML='<div class="card"><div class="tablewrap"><table class="score-table"><thead><tr>'+
+      "<th>Student</th><th>Class</th>"+
+      "<th>CA ("+esc(scheme.ca)+")</th><th>Assignment ("+esc(scheme.assignment)+")</th>"+
+      "<th>Exam ("+esc(scheme.exam)+")</th><th>Total (100)</th><th>Grade</th><th>Status</th>"+
+      "</tr></thead><tbody>"+
+      students.map(function(st){
+        var ex=existing[st.user_id]||{};
+        var locked=ex.status==="published"&&!isAdmin();
+        function input(kind,max,value){
+          return '<input type="number" min="0" max="'+esc(max)+'" step="0.5" data-score="'+kind+
+            '" value="'+esc(value==null?"":value)+'" aria-label="'+kind+" score for "+
+            esc(st.full_name||"student")+' (maximum '+esc(max)+')"'+(locked?" disabled":"")+">";
+        }
+        return '<tr data-student="'+esc(st.user_id)+'"><td><b>'+esc(st.full_name||"")+"</b>"+
+          (st.admission_number?"<br><small>"+esc(st.admission_number)+"</small>":"")+
+          (st.registered?' <span class="tag">Registered</span>':"")+"</td>"+
+          "<td>"+esc(st.current_class||"")+"</td>"+
+          "<td>"+input("ca",scheme.ca,ex.ca_score)+"</td>"+
+          "<td>"+input("assignment",scheme.assignment,ex.assignment_score)+"</td>"+
+          "<td>"+input("exam",scheme.exam,ex.exam_score)+"</td>"+
+          '<td><b data-total>0</b></td><td data-grade></td>'+
+          "<td>"+esc(ex.status||"not entered")+"</td></tr>";
+      }).join("")+"</tbody></table></div>"+
+      '<p class="sans">Save Draft keeps partial marks. Submit Scores sends complete marks for Admin to publish. Total can never pass 100.</p>'+
+      '<p style="display:flex;gap:.6rem;flex-wrap:wrap">'+
+      '<button type="button" class="btn alt" id="scores-draft">Save Draft</button>'+
+      '<button type="button" class="btn" id="scores-submit">Submit Scores</button></p></div>';
+    Array.prototype.forEach.call(box.querySelectorAll("tr[data-student]"),function(tr){
+      paintRow(tr);
+      Array.prototype.forEach.call(tr.querySelectorAll("[data-score]"),function(inp){
+        inp.addEventListener("input",function(){paintRow(tr);});
+      });
+    });
+    document.getElementById("scores-draft").addEventListener("click",function(){saveScores("draft",this);});
+    document.getElementById("scores-submit").addEventListener("click",function(){saveScores("submitted",this);});
+  }
+  function saveScores(status,btn){
+    var subject=val("score-subject"), className=val("score-class")||null;
+    var rows=[], incomplete=0, invalid="";
+    Array.prototype.forEach.call(
+      document.querySelectorAll("#scores-box tr[data-student]"),function(tr){
+        var uid=tr.getAttribute("data-student");
+        var st=students.filter(function(x){return x.user_id===uid;})[0]||{};
+        var ca=numOrNull(tr.querySelector('[data-score="ca"]').value);
+        var asg=numOrNull(tr.querySelector('[data-score="assignment"]').value);
+        var exam=numOrNull(tr.querySelector('[data-score="exam"]').value);
+        if(ca==null&&asg==null&&exam==null) return;
+        if([ca,asg,exam].some(function(n){return n!=null&&(isNaN(n)||n<0);}))
+          invalid="Marks cannot be negative or blank text.";
+        if(ca!=null&&ca>scheme.ca) invalid="CA mark is above "+scheme.ca+".";
+        if(asg!=null&&asg>scheme.assignment) invalid="Assignment mark is above "+scheme.assignment+".";
+        if(exam!=null&&exam>scheme.exam) invalid="Exam mark is above "+scheme.exam+".";
+        if((ca||0)+(asg||0)+(exam||0)>100) invalid="A total is above 100.";
+        if(status==="submitted"&&(ca==null||asg==null||exam==null)){
+          incomplete++; return;
+        }
+        if(existing[uid]&&existing[uid].status==="published"&&!isAdmin()) return;
+        rows.push({
+          student_user_id:uid, student_name:st.full_name||null,
+          admission_number:st.admission_number||null,
+          class_name:className||st.current_class||null,
+          subject_name:subject, session_name:val("score-session"),
+          term_name:val("score-term"),
+          ca_score:ca, assignment_score:asg, exam_score:exam,
+          ca_max:scheme.ca, assignment_max:scheme.assignment, exam_max:scheme.exam,
+          status:existing[uid]&&existing[uid].status==="published"?"published":status,
+          entered_by:state.user.id
+        });
+      });
+    if(invalid){dashMsg("scores-msg",invalid);return;}
+    if(!rows.length){
+      dashMsg("scores-msg",status==="submitted"
+        ? "No complete scores to submit. CA, Assignment and Exam are all needed."
+        : "Enter at least one mark first.");
+      return;
+    }
+    btn.disabled=true;
+    sb.from("subjects").select("id").eq("name",subject).maybeSingle().then(function(r){
+      if(r.data) rows.forEach(function(row){row.subject_id=r.data.id;});
+      /* Unique index is on lower(subject_name), so save row by row:
+         update the loaded score, insert a new one otherwise. */
+      return Promise.all(rows.map(function(row){
+        if(existing[row.student_user_id])
+          return sb.from("student_scores").update(row)
+            .eq("id",existing[row.student_user_id].id);
+        return sb.from("student_scores").insert(row);
+      }));
+    }).then(function(results){
+      btn.disabled=false;
+      var failed=(results||[]).filter(function(x){return x&&x.error;})[0];
+      if(failed) throw failed.error;
+    }).then(function(){
+      dashMsg("scores-msg",
+        (status==="submitted"?"Scores submitted for Admin to publish. ":"Draft saved. ")+
+        rows.length+" student(s) saved."+
+        (incomplete?" "+incomplete+" incomplete row(s) were not submitted.":""),true);
+      loadStudents();
+    },function(err){
+      btn.disabled=false;
+      dashMsg("scores-msg",setupMissing(err)
+        ? "Score entry is not switched on yet. Run migration 012 in Supabase."
+        : "Could not save scores. "+(err.message||""));
+    });
+  }
+  function loadStudents(){
+    var subject=val("score-subject");
+    if(!subject){dashMsg("scores-msg","Select a subject first.");return;}
+    var box=document.getElementById("scores-box");
+    box.innerHTML=emptyBox("Loading students...");
+    sb.rpc("list_students_for_scores",{
+      p_subject_name:subject, p_class_name:val("score-class")||null,
+      p_session_name:val("score-session"), p_term_name:val("score-term")
+    }).then(function(r){
+      if(r.error){
+        box.innerHTML=setupMissing(r.error)
+          ? emptyBox("Score entry is being set up. Please try again after the school runs the latest update (migration 012).")
+          : emptyBox("Students could not be loaded. "+(r.error.message||""));
+        return;
+      }
+      students=r.data||[];
+      return sb.from("student_scores").select("*")
+        .eq("subject_name",subject)
+        .eq("session_name",val("score-session"))
+        .eq("term_name",val("score-term")).limit(1000);
+    }).then(function(r){
+      if(!r) return;
+      existing={};
+      (r.data||[]).forEach(function(row){existing[row.student_user_id]=row;});
+      renderStudents();
+    });
+  }
+  document.getElementById("score-load").addEventListener("click",loadStudents);
+  ["score-subject","score-class","score-session","score-term"].forEach(function(id){
+    document.getElementById(id).addEventListener("change",function(){
+      if(id==="score-subject"&&teacherAssignments.length){
+        var scoped=teacherAssignments.filter(function(a){
+          return a.subject_name===val("score-subject")&&a.class_name;});
+        var unscoped=teacherAssignments.some(function(a){
+          return a.subject_name===val("score-subject")&&!a.class_name;});
+        if(!unscoped&&scoped.length===1)
+          document.getElementById("score-class").value=scoped[0].class_name;
+      }
+      if(val("score-subject")) loadStudents();
+    });
+  });
+  dashSettings().then(function(s){
+    settings=s; scheme=markSchemeOf(s);
+    document.getElementById("scheme-note").innerHTML=
+      "<b>Mark scheme:</b> CA "+esc(scheme.ca)+" + Assignment "+esc(scheme.assignment)+
+      " + Exam "+esc(scheme.exam)+" = <b>100</b>. "+
+      (isAdmin()?"Change it in School Settings; the three maxima must total 100."
+                :"Only subjects assigned to you are listed.");
+    if(s.current_session) document.getElementById("score-session").value=s.current_session;
+    if(s.current_term) document.getElementById("score-term").value=s.current_term;
+    var sel=document.getElementById("score-subject");
+    if(isAdmin()){
+      sel.innerHTML=subjectOptions("");
+      return;
+    }
+    sb.from("teacher_subjects").select("subject_name,class_name")
+      .eq("teacher_user_id",state.user.id).order("subject_name").then(function(r){
+        if(r.error){
+          sel.innerHTML='<option value="">Subjects could not be loaded</option>';
+          document.getElementById("scores-box").innerHTML=setupMissing(r.error)
+            ? emptyBox("Score entry is being set up. Please try again after the school runs the latest update (migration 012).")
+            : emptyBox("Your assigned subjects could not be loaded.");
+          return;
+        }
+        teacherAssignments=r.data||[];
+        var seen={}, subjects=[];
+        teacherAssignments.forEach(function(a){
+          var key=a.subject_name.toLowerCase();
+          if(!seen[key]){seen[key]=true;subjects.push(a.subject_name);}
+        });
+        sel.innerHTML=subjects.length
+          ? '<option value="">Select subject</option>'+subjects.map(function(sub){
+              return "<option>"+esc(sub)+"</option>";}).join("")
+          : '<option value="">No subjects assigned yet</option>';
+        if(!subjects.length)
+          document.getElementById("scores-box").innerHTML=
+            emptyBox("No subjects assigned yet. Ask Admin or Super Admin to assign your subjects under Teachers.");
+      });
+  });
+}
+
+function pageResultsAdmin(){
+  portalChrome("results-admin",
+    '<h2 class="sans">Results</h2><div id="results-msg" aria-live="polite"></div>'+
+    '<div class="card"><h3>Publish Results</h3>'+
+    '<p class="sans">Publishing takes submitted teacher scores and makes them available for PIN result checking and student dashboards. Draft scores are not published. Students without an admission number are skipped and counted.</p>'+
+    '<div class="dash-filters">'+
+    '<label>Session<select id="pub-session">'+sessionOptions(admissionSessions()[0])+'</select></label>'+
+    '<label>Term<select id="pub-term">'+termOptions("First Term")+'</select></label>'+
+    '<label>Class<select id="pub-class">'+classOptions("","All classes")+'</select></label>'+
+    '</div><div id="pub-counts">'+emptyBox("Loading score counts...")+"</div>"+
+    '<p><button type="button" class="btn" id="pub-btn">Publish Submitted Results</button></p></div>');
+  function loadCounts(){
+    var q=sb.from("student_scores").select("status")
+      .eq("session_name",val("pub-session")).eq("term_name",val("pub-term")).limit(5000);
+    if(val("pub-class")) q=q.eq("class_name",val("pub-class"));
+    q.then(function(r){
+      var box=document.getElementById("pub-counts"); if(!box) return;
+      if(r.error){
+        box.innerHTML=setupMissing(r.error)
+          ? emptyBox("Result publishing is being set up. Please try again after the school runs the latest update (migration 012).")
+          : emptyBox("Score counts could not be loaded.");
+        return;
+      }
+      var counts={draft:0,submitted:0,published:0};
+      (r.data||[]).forEach(function(row){if(counts[row.status]!=null)counts[row.status]++;});
+      box.innerHTML='<div class="grid">'+
+        [["Draft scores",counts.draft],["Submitted, ready to publish",counts.submitted],
+         ["Already published",counts.published]].map(function(i){
+          return '<div class="card"><div class="stat">'+esc(i[1])+'</div><div class="sans">'+esc(i[0])+"</div></div>";
+        }).join("")+"</div>";
+    });
+  }
+  ["pub-session","pub-term","pub-class"].forEach(function(id){
+    document.getElementById(id).addEventListener("change",loadCounts);
+  });
+  document.getElementById("pub-btn").addEventListener("click",function(){
+    var btn=this;
+    if(!confirm("Publish submitted results for "+val("pub-session")+", "+val("pub-term")+
+      (val("pub-class")?", "+val("pub-class"):"")+"? Students will be able to check them with a PIN.")) return;
+    btn.disabled=true;
+    sb.rpc("publish_results",{
+      p_session_name:val("pub-session"), p_term_name:val("pub-term"),
+      p_class_name:val("pub-class")||null
+    }).then(function(r){
+      btn.disabled=false;
+      if(r.error){
+        dashMsg("results-msg",setupMissing(r.error)
+          ? "Result publishing is not switched on yet. Run migration 012 in Supabase."
+          : "Could not publish results. "+(r.error.message||""));
+        return;
+      }
+      var d=r.data||{};
+      dashMsg("results-msg","Published "+(d.published||0)+" subject result(s) for "+
+        (d.students||0)+" student(s)."+
+        (d.skipped_no_admission_number
+          ? " Skipped "+d.skipped_no_admission_number+" score(s) with no admission number; assign admission numbers under Students, then publish again."
+          : ""),true);
+      loadCounts();
+    });
+  });
+  dashSettings().then(function(s){
+    if(s.current_session) document.getElementById("pub-session").value=s.current_session;
+    if(s.current_term) document.getElementById("pub-term").value=s.current_term;
+    loadCounts();
+  });
+}
+
 /* ----- admin school settings ----- */
 function pageSchoolSettings(){
   portalChrome("settings",
@@ -2618,6 +3069,14 @@ function pageSchoolSettings(){
     '<label>Paystack public key<input id="set-paystack" maxlength="120" placeholder="pk_live_... or pk_test_..."></label>'+
     '<label>Current session<select id="set-session">'+sessionOptions(admissionSessions()[0])+'</select></label>'+
     '<label>Current term<select id="set-term">'+termOptions("First Term")+'</select></label>'+
+    '</div><h3 style="margin-top:1.2rem">Mark Scheme (must total 100)</h3>'+
+    '<p class="sans">Default: Exam 60 + CA 20 + Assignment 20 = 100. '+
+    'Exam 60 + CA 40 + Assignment 40 would total 140, so the three maxima must always add up to exactly 100.</p>'+
+    '<div class="dash-grid">'+
+    '<label>CA maximum<input id="set-ca-max" type="number" min="0" max="100" step="0.5" required></label>'+
+    '<label>Assignment maximum<input id="set-assignment-max" type="number" min="0" max="100" step="0.5" required></label>'+
+    '<label>Exam maximum<input id="set-exam-max" type="number" min="0" max="100" step="0.5" required></label>'+
+    '<label>Scheme total<input id="set-scheme-total" readonly tabindex="-1"></label>'+
     '</div><label class="subject-check" style="margin-top:1rem"><input type="checkbox" id="set-reg-open"> <span>Subject registration is open</span></label>'+
     '<p><button class="btn">Save Settings</button></p></form></div>');
   dashSettings().then(function(s){
@@ -2628,6 +3087,20 @@ function pageSchoolSettings(){
     if(s.current_session) document.getElementById("set-session").value=s.current_session;
     if(s.current_term) document.getElementById("set-term").value=s.current_term;
     document.getElementById("set-reg-open").checked=s.subject_registration_open!==false;
+    document.getElementById("set-ca-max").value=s.ca_max!=null?s.ca_max:20;
+    document.getElementById("set-assignment-max").value=s.assignment_max!=null?s.assignment_max:20;
+    document.getElementById("set-exam-max").value=s.exam_max!=null?s.exam_max:60;
+    paintSchemeTotal();
+  });
+  function paintSchemeTotal(){
+    var total=(parseFloat(val("set-ca-max"))||0)+(parseFloat(val("set-assignment-max"))||0)+
+      (parseFloat(val("set-exam-max"))||0);
+    var el=document.getElementById("set-scheme-total");
+    if(el) el.value=total+" / 100"+(total===100?"":"  (must be 100)");
+    return total;
+  }
+  ["set-ca-max","set-assignment-max","set-exam-max"].forEach(function(id){
+    document.getElementById(id).addEventListener("input",paintSchemeTotal);
   });
   document.getElementById("settings-form").addEventListener("submit",function(e){
     e.preventDefault();
@@ -2636,7 +3109,14 @@ function pageSchoolSettings(){
       dashMsg("settings-msg","That looks like a Paystack secret key. Paste only the public key (pk_...).");
       return;
     }
+    if(paintSchemeTotal()!==100){
+      dashMsg("settings-msg","Mark scheme must total exactly 100. CA + Assignment + Exam is currently "+paintSchemeTotal()+".");
+      return;
+    }
     sb.from("school_settings").update({
+      ca_max:parseFloat(val("set-ca-max")),
+      assignment_max:parseFloat(val("set-assignment-max")),
+      exam_max:parseFloat(val("set-exam-max")),
       bank_name:val("set-bank")||null,
       bank_account_number:val("set-acct")||null,
       bank_account_name:val("set-acct-name")||null,
@@ -2646,6 +3126,10 @@ function pageSchoolSettings(){
       subject_registration_open:document.getElementById("set-reg-open").checked,
       updated_at:new Date().toISOString()
     }).eq("id",1).then(function(r){
+      if(r.error&&/ca_max|assignment_max|exam_max|schema cache/i.test(r.error.message||"")){
+        dashMsg("settings-msg","Mark scheme is not switched on yet. Run migration 012 in Supabase, then save settings again.");
+        return;
+      }
       if(r.error){dashMsg("settings-msg","Could not save settings. "+(r.error.message||""));return;}
       dashMsg("settings-msg","Settings saved. They now show on all dashboards.",true);
     });
@@ -2667,7 +3151,7 @@ function portalPage(section){
 
   if(section==="dashboard"){
     var cards = isAdmin() ? [["Students","students"],["Teachers","teachers"],["Classes","classes"],["Admission enquiries","apps"]]
-      : role==="teacher" ? [["My class assignments","assign"],["Announcements","ann"]]
+      : role==="teacher" ? [["My subject assignments","assign"],["Announcements","ann"]]
       : [["Announcements","ann"],["Upcoming events","ev"]];
     portalChrome(section,'<h2 class="sans">Welcome'+(state.profile?", "+esc(state.profile.full_name.split(" ")[0]):"")+'</h2>'+
       '<p class="sans">'+esc(SCHOOL.name)+' · '+esc(SCHOOL.motto)+'</p>'+
@@ -2676,7 +3160,7 @@ function portalPage(section){
       '<div id="dash-ann">'+emptyBox("No announcements yet.")+'</div>');
     if(isAdmin()){fillCount("students","students");fillCount("user_roles","teachers",function(q){return q.eq("role","teacher");});
       fillCount("classes","classes");fillCount("admission_applications","apps",function(q){return q.eq("status","new");});}
-    if(role==="teacher") fillCount("teacher_assignments","assign",function(q){return q.eq("teacher_id",state.user.id);});
+    if(role==="teacher") fillCount("teacher_subjects","assign",function(q){return q.eq("teacher_user_id",state.user.id);});
     fillCount("announcements","ann"); fillCount("events","ev");
     if(hasRole("student")&&!isAdmin()) loadStudentAdmissionNumber("student-admission-number");
     loadAnnouncements("dash-ann");
@@ -2726,10 +3210,14 @@ function portalPage(section){
     return;
   }
   if(section==="students"&&isAdmin()) return pageAdminStudents();
-  if(section==="teachers"||section==="classes"){
-    portalChrome(section,'<h2 class="sans">'+esc(section==="classes"?"Classes and Subjects":section[0].toUpperCase()+section.slice(1))+'</h2><div id="list">'+emptyBox("Loading...")+"</div>"+
+  if(section==="teachers"&&isAdmin()) return pageAdminTeachers();
+  if(section==="my-classes") return pageMyClasses();
+  if(section==="scores"&&(hasRole("teacher")||isAdmin())) return pageEnterScores();
+  if(section==="results-admin"&&isAdmin()) return pageResultsAdmin();
+  if(section==="classes"){
+    portalChrome(section,'<h2 class="sans">'+"Classes and Subjects"+'</h2><div id="list">'+emptyBox("Loading...")+"</div>"+
       '<p class="sans">Full create and edit screens for this module are in the next build phase. Records already in the database are listed here.</p>');
-    var table=section==="classes"?"classes":"profiles";
+    var table="classes";
     var q=sb.from(table).select("*").limit(100);
     q.then(function(r){
       var el=document.getElementById("list");
