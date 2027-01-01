@@ -161,13 +161,19 @@ function pageContact(){
 }
 function loadPublicLists(){
   if(!configured) return;
-  sb.from("news_posts").select("title,body,category,published_at").eq("status","published").order("published_at",{ascending:false}).limit(10)
-  .then(function(r){
-    if(!r.data||!r.data.length) return;
-    var html='<div class="grid">'+r.data.map(function(n){
-      return '<article class="card"><span class="tag rose">'+esc(n.category||"Announcement")+'</span><h3>'+esc(n.title)+'</h3><p>'+esc((n.body||"").slice(0,220))+'</p><small>'+esc((n.published_at||"").slice(0,10))+'</small></article>';
+  function showPublicNews(rows){
+    if(!rows||!rows.length) return false;
+    var html='<div class="grid">'+rows.map(function(n){
+      return '<article class="card"><span class="tag rose">'+esc(n.category||"Announcement")+'</span><h3>'+esc(n.title)+'</h3><p>'+esc((n.body||"").slice(0,220))+'</p><small>'+esc((n.published_at||n.created_at||"").slice(0,10))+'</small></article>';
     }).join("")+"</div>";
     ["home-news","news-list"].forEach(function(id){var el=document.getElementById(id);if(el)el.innerHTML=html;});
+    return true;
+  }
+  sb.from("announcements").select("title,body,created_at").eq("status","published").eq("audience","all").order("created_at",{ascending:false}).limit(10)
+  .then(function(r){
+    if(showPublicNews(r.data)) return;
+    sb.from("news_posts").select("title,body,category,published_at").eq("status","published").order("published_at",{ascending:false}).limit(10)
+    .then(function(r2){ showPublicNews(r2.data); });
   });
   sb.from("events").select("title,description,starts_at,venue").eq("is_public",true).gte("starts_at",new Date().toISOString()).order("starts_at").limit(10)
   .then(function(r){
@@ -269,8 +275,8 @@ function loadSession(){
 
 /* ---------- portal ---------- */
 var PORTAL_NAV={
-  super_admin:[["dashboard","Dashboard"],["admins","Admin Accounts"],["codes","Result Codes"],["students","Students"],["teachers","Teachers"],["classes","Classes and Subjects"],["results-admin","Results"],["announcements","Announcements"],["admissions-admin","Admissions"],["settings","School Settings"],["audit","Audit Logs"]],
-  admin:[["dashboard","Dashboard"],["students","Students"],["teachers","Teachers"],["classes","Classes and Subjects"],["attendance","Attendance"],["results-admin","Results"],["announcements","Announcements"],["admissions-admin","Admissions"],["content","Website Content"]],
+  super_admin:[["dashboard","Dashboard"],["admins","Admin Accounts"],["codes","Result Codes"],["students","Students"],["teachers","Teachers"],["classes","Classes and Subjects"],["results-admin","Results"],["announcements","Announcements"],["events-admin","Events"],["admissions-admin","Admissions"],["settings","School Settings"],["audit","Audit Logs"]],
+  admin:[["dashboard","Dashboard"],["students","Students"],["teachers","Teachers"],["classes","Classes and Subjects"],["attendance","Attendance"],["results-admin","Results"],["announcements","Announcements"],["events-admin","Events"],["admissions-admin","Admissions"],["content","Website Content"]],
   teacher:[["dashboard","Dashboard"],["my-classes","My Classes"],["attendance","Attendance"],["scores","Enter Scores"],["timetable","Timetable"],["announcements","Announcements"]],
   student:[["dashboard","Dashboard"],["my-results","My Results"],["timetable","Timetable"],["my-attendance","My Attendance"],["announcements","Announcements"]],
   parent:[["dashboard","My Children"],["child-results","Child Results"],["my-attendance","Attendance"],["announcements","Announcements"]]
@@ -331,19 +337,27 @@ function portalPage(section){
   if(section==="admins") return pageAdmins();
   if(section==="announcements"){
     portalChrome(section,'<h2 class="sans">Announcements</h2>'+
-      (isAdmin()?'<div class="card"><h3>New Announcement</h3><div id="ann-msg"></div><form id="ann-form"><label>Title</label><input id="ann-title" required maxlength="160"><label>Message</label><textarea id="ann-body" rows="4" required maxlength="4000"></textarea><label>Audience</label><select id="ann-aud"><option value="all">Everyone</option><option value="students">Students</option><option value="parents">Parents</option><option value="teachers">Teachers</option></select><p><button class="btn">Publish</button></p></form></div>':"")+
+      (isAdmin()?'<div class="card"><h3 id="ann-form-title">New Announcement</h3><div id="ann-msg"></div><form id="ann-form"><input type="hidden" id="ann-id"><label>Title</label><input id="ann-title" required maxlength="160"><label>Message</label><textarea id="ann-body" rows="4" required maxlength="4000"></textarea><label>Audience</label><select id="ann-aud"><option value="all">Everyone</option><option value="students">Students</option><option value="parents">Parents</option><option value="teachers">Teachers</option></select><label>Status</label><select id="ann-status"><option value="published">Published</option><option value="draft">Draft</option><option value="archived">Archived</option></select><p style="display:flex;gap:.6rem;flex-wrap:wrap"><button class="btn" id="ann-submit">Publish</button><button class="btn alt" type="button" id="ann-cancel" style="display:none">Cancel edit</button></p></form></div>':"")+
       '<div id="ann-list" style="margin-top:1rem">'+emptyBox("Loading...")+"</div>");
-    loadAnnouncements("ann-list");
-    if(isAdmin()) document.getElementById("ann-form").addEventListener("submit",function(e){
-      e.preventDefault();
-      sb.from("announcements").insert({title:val("ann-title"),body:val("ann-body"),audience:val("ann-aud"),author_id:state.user.id,status:"published"})
-      .then(function(r){
-        document.getElementById("ann-msg").innerHTML=r.error?'<div class="msg err">Could not publish.</div>':'<div class="msg ok">Announcement published.</div>';
-        if(!r.error){e.target.reset();loadAnnouncements("ann-list");}
+    loadAnnouncements("ann-list",isAdmin());
+    if(isAdmin()){
+      var resetAnn=function(){document.getElementById("ann-form").reset();document.getElementById("ann-id").value="";document.getElementById("ann-form-title").textContent="New Announcement";document.getElementById("ann-submit").textContent="Publish";document.getElementById("ann-cancel").style.display="none";};
+      document.getElementById("ann-cancel").addEventListener("click",resetAnn);
+      document.getElementById("ann-form").addEventListener("submit",function(e){
+        e.preventDefault();
+        var id=val("ann-id");
+        var payload={title:val("ann-title"),body:val("ann-body"),audience:val("ann-aud"),status:val("ann-status")};
+        var q=id?sb.from("announcements").update(payload).eq("id",id)
+                :sb.from("announcements").insert(Object.assign({author_id:state.user.id},payload));
+        q.then(function(r){
+          document.getElementById("ann-msg").innerHTML=r.error?'<div class="msg err">Could not save announcement.</div>':'<div class="msg ok">Announcement '+(id?"updated":"published")+'.</div>';
+          if(!r.error){resetAnn();loadAnnouncements("ann-list",true);}
+        });
       });
-    });
+    }
     return;
   }
+  if(section==="events-admin") return pageEventsAdmin();
   if(section==="admissions-admin"){
     portalChrome(section,'<h2 class="sans">Admission Enquiries</h2><div id="apps">'+emptyBox("Loading...")+"</div>");
     sb.from("admission_applications").select("*").order("created_at",{ascending:false}).limit(100).then(function(r){
@@ -377,15 +391,117 @@ function portalPage(section){
   portalChrome(section,'<h2 class="sans">'+esc(titles[section]||section)+'</h2>'+
     emptyBox("This module is part of the next build phase. Its database tables and security rules are already in supabase/migrations/001_init.sql."));
 }
-function loadAnnouncements(id){
-  sb.from("announcements").select("title,body,audience,created_at").eq("status","published").order("created_at",{ascending:false}).limit(20)
-  .then(function(r){
+function loadAnnouncements(id,adminMode){
+  var q=sb.from("announcements").select("id,title,body,audience,status,created_at").order("created_at",{ascending:false}).limit(50);
+  if(!adminMode) q=q.eq("status","published");
+  q.then(function(r){
     var el=document.getElementById(id); if(!el) return;
+    if(r.error){el.innerHTML=emptyBox("Announcements could not be loaded.");return;}
     if(!r.data||!r.data.length){el.innerHTML=emptyBox("No announcements yet.");return;}
     el.innerHTML=r.data.map(function(a){
-      return '<article class="card" style="margin-bottom:.8rem"><span class="tag rose">'+esc(a.audience)+'</span><h3>'+esc(a.title)+'</h3><p>'+esc(a.body)+'</p><small>'+esc((a.created_at||"").slice(0,10))+"</small></article>";
+      return '<article class="card" style="margin-bottom:.8rem"><span class="tag rose">'+esc(a.audience)+'</span>'+(adminMode?' <span class="tag">'+esc(a.status)+'</span>':"")+'<h3>'+esc(a.title)+'</h3><p>'+esc(a.body)+'</p><small>'+esc((a.created_at||"").slice(0,10))+"</small>"+
+      (adminMode?'<p style="display:flex;gap:.6rem;flex-wrap:wrap;margin-bottom:0"><button class="btn small" data-ann-edit="'+esc(a.id)+'">Edit</button><button class="btn small alt" data-ann-del="'+esc(a.id)+'">Delete</button></p>':"")+"</article>";
     }).join("");
+    if(adminMode){
+      var byId={}; r.data.forEach(function(a){byId[a.id]=a;});
+      Array.prototype.forEach.call(el.querySelectorAll("[data-ann-edit]"),function(b){
+        b.addEventListener("click",function(){
+          var a=byId[b.getAttribute("data-ann-edit")]; if(!a) return;
+          document.getElementById("ann-id").value=a.id;
+          document.getElementById("ann-title").value=a.title||"";
+          document.getElementById("ann-body").value=a.body||"";
+          document.getElementById("ann-aud").value=a.audience||"all";
+          document.getElementById("ann-status").value=a.status||"published";
+          document.getElementById("ann-form-title").textContent="Edit Announcement";
+          document.getElementById("ann-submit").textContent="Save changes";
+          document.getElementById("ann-cancel").style.display="";
+          window.scrollTo(0,0);
+        });
+      });
+      Array.prototype.forEach.call(el.querySelectorAll("[data-ann-del]"),function(b){
+        b.addEventListener("click",function(){
+          var a=byId[b.getAttribute("data-ann-del")];
+          if(!confirm('Delete announcement "'+(a?a.title:"")+'"? This cannot be undone.')) return;
+          sb.from("announcements").delete().eq("id",b.getAttribute("data-ann-del")).then(function(res){
+            var msg=document.getElementById("ann-msg");
+            if(msg) msg.innerHTML=res.error?'<div class="msg err">Could not delete announcement.</div>':'<div class="msg ok">Announcement deleted.</div>';
+            if(!res.error) loadAnnouncements(id,true);
+          });
+        });
+      });
+    }
   });
+}
+function toLocalInput(iso){
+  if(!iso) return "";
+  var d=new Date(iso); if(isNaN(d)) return "";
+  function pad(n){return (n<10?"0":"")+n;}
+  return d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate())+"T"+pad(d.getHours())+":"+pad(d.getMinutes());
+}
+function pageEventsAdmin(){
+  if(!isAdmin()){portalChrome("dashboard",emptyBox("Events management is for admins only."));return;}
+  portalChrome("events-admin",'<h2 class="sans">Events</h2>'+
+    '<div class="card"><h3 id="ev-form-title">New Event</h3><div id="ev-msg"></div><form id="ev-form"><input type="hidden" id="ev-id">'+
+    '<label>Title</label><input id="ev-title" required maxlength="160">'+
+    '<label>Description</label><textarea id="ev-desc" rows="3" maxlength="2000"></textarea>'+
+    '<label>Date and time</label><input id="ev-starts" type="datetime-local" required>'+
+    '<label>Venue</label><input id="ev-venue" maxlength="160" placeholder="e.g. School hall">'+
+    '<label style="display:flex;gap:.5rem;align-items:center"><input id="ev-public" type="checkbox" checked style="width:auto"> Show on public website</label>'+
+    '<p style="display:flex;gap:.6rem;flex-wrap:wrap"><button class="btn" id="ev-submit">Add Event</button><button class="btn alt" type="button" id="ev-cancel" style="display:none">Cancel edit</button></p></form></div>'+
+    '<div id="ev-list" style="margin-top:1rem">'+emptyBox("Loading...")+"</div>");
+  function resetEv(){document.getElementById("ev-form").reset();document.getElementById("ev-id").value="";document.getElementById("ev-public").checked=true;document.getElementById("ev-form-title").textContent="New Event";document.getElementById("ev-submit").textContent="Add Event";document.getElementById("ev-cancel").style.display="none";}
+  function loadEvents(){
+    sb.from("events").select("id,title,description,starts_at,ends_at,venue,is_public,created_at").order("starts_at",{ascending:true}).limit(100)
+    .then(function(r){
+      var el=document.getElementById("ev-list"); if(!el) return;
+      if(r.error){el.innerHTML=emptyBox("Events could not be loaded.");return;}
+      if(!r.data||!r.data.length){el.innerHTML=emptyBox("No events yet.");return;}
+      el.innerHTML=r.data.map(function(ev){
+        var when=ev.starts_at?new Date(ev.starts_at).toLocaleString("en-NG",{dateStyle:"medium",timeStyle:"short"}):"";
+        return '<article class="card" style="margin-bottom:.8rem"><span class="tag">'+esc(when)+'</span>'+(ev.is_public?' <span class="tag rose">Public</span>':' <span class="tag">Hidden</span>')+'<h3>'+esc(ev.title)+'</h3><p>'+esc(ev.description||"")+'</p><small>'+esc(ev.venue||"")+'</small>'+
+        '<p style="display:flex;gap:.6rem;flex-wrap:wrap;margin-bottom:0"><button class="btn small" data-ev-edit="'+esc(ev.id)+'">Edit</button><button class="btn small alt" data-ev-del="'+esc(ev.id)+'">Delete</button></p></article>';
+      }).join("");
+      var byId={}; r.data.forEach(function(ev){byId[ev.id]=ev;});
+      Array.prototype.forEach.call(el.querySelectorAll("[data-ev-edit]"),function(b){
+        b.addEventListener("click",function(){
+          var ev=byId[b.getAttribute("data-ev-edit")]; if(!ev) return;
+          document.getElementById("ev-id").value=ev.id;
+          document.getElementById("ev-title").value=ev.title||"";
+          document.getElementById("ev-desc").value=ev.description||"";
+          document.getElementById("ev-starts").value=toLocalInput(ev.starts_at);
+          document.getElementById("ev-venue").value=ev.venue||"";
+          document.getElementById("ev-public").checked=!!ev.is_public;
+          document.getElementById("ev-form-title").textContent="Edit Event";
+          document.getElementById("ev-submit").textContent="Save changes";
+          document.getElementById("ev-cancel").style.display="";
+          window.scrollTo(0,0);
+        });
+      });
+      Array.prototype.forEach.call(el.querySelectorAll("[data-ev-del]"),function(b){
+        b.addEventListener("click",function(){
+          var ev=byId[b.getAttribute("data-ev-del")];
+          if(!confirm('Delete event "'+(ev?ev.title:"")+'"? This cannot be undone.')) return;
+          sb.from("events").delete().eq("id",b.getAttribute("data-ev-del")).then(function(res){
+            document.getElementById("ev-msg").innerHTML=res.error?'<div class="msg err">Could not delete event.</div>':'<div class="msg ok">Event deleted.</div>';
+            if(!res.error) loadEvents();
+          });
+        });
+      });
+    });
+  }
+  document.getElementById("ev-cancel").addEventListener("click",resetEv);
+  document.getElementById("ev-form").addEventListener("submit",function(e){
+    e.preventDefault();
+    var id=val("ev-id");
+    var payload={title:val("ev-title"),description:val("ev-desc")||null,starts_at:new Date(val("ev-starts")).toISOString(),venue:val("ev-venue")||null,is_public:document.getElementById("ev-public").checked};
+    var q=id?sb.from("events").update(payload).eq("id",id)
+            :sb.from("events").insert(Object.assign({created_by:state.user.id},payload));
+    q.then(function(r){
+      document.getElementById("ev-msg").innerHTML=r.error?'<div class="msg err">Could not save event.</div>':'<div class="msg ok">Event '+(id?"updated":"added")+'.</div>';
+      if(!r.error){resetEv();loadEvents();}
+    });
+  });
+  loadEvents();
 }
 
 /* Super Admin: admin accounts (role changes enforced by RLS + guard trigger) */
