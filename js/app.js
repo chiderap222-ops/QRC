@@ -39,7 +39,7 @@ function chrome(active, body){
   var links=NAV.map(function(n){return '<a href="#/'+n[0]+'" class="'+(active===n[0]?"on":"")+'">'+n[1]+"</a>";}).join("");
   app.innerHTML =
   '<div class="topbar"><span>'+esc(SCHOOL.place)+'</span><span><a href="tel:'+SCHOOL.phone.replace(/\s/g,"")+'">'+SCHOOL.phone+'</a> (to verify) · <a href="'+SCHOOL.facebook+'" target="_blank" rel="noopener">Facebook</a></span></div>'+
-  '<header class="site"><div class="navwrap"><div class="crest" aria-hidden="true">QRC</div>'+
+  '<header class="site"><div class="navwrap"><img class="crest" src="'+(window.QRC_LOGO||"")+'" alt="QRC school crest">'+
   '<div class="brand"><b>'+esc(SCHOOL.name)+'</b><span>Eziowelle · '+esc(SCHOOL.motto)+'</span></div>'+
   '<button class="hamburger" id="hamburger" aria-label="Open menu" aria-expanded="false" aria-controls="mainnav"><span></span><span></span><span></span></button>'+
   '<nav class="main" id="mainnav" aria-label="Main">'+links+'<a href="#/login" class="btn small">Portal Login</a></nav></div></header>'+
@@ -281,7 +281,7 @@ function portalChrome(active, body){
     return '<a href="#/portal/'+n[0]+'" class="'+(active===n[0]?"on":"")+'">'+n[1]+"</a>";
   }).join("");
   app.innerHTML='<div class="portal"><aside class="side '+(isSuper()?"super":"")+'" id="side">'+
-  '<div class="crest" aria-hidden="true">QRC</div><p><b>'+esc(SCHOOL.short)+'</b><br><span class="role">'+esc((role||"no role").replace("_"," "))+'</span></p>'+
+  '<img class="crest" src="'+(window.QRC_LOGO||"")+'" alt="QRC school crest"><p><b>'+esc(SCHOOL.short)+'</b><br><span class="role">'+esc((role||"no role").replace("_"," "))+'</span></p>'+
   '<p style="font-size:.88rem;opacity:.9">'+esc(state.profile?state.profile.full_name:(state.user?state.user.email:""))+'</p>'+
   nav+'<hr style="opacity:.3"><a href="#/">Public Website</a><a href="#" id="logout">Sign Out</a></aside>'+
   '<div class="main"><button class="btn small burger noprint" id="burger" aria-label="Open menu">Menu</button>'+body+"</div></div>";
