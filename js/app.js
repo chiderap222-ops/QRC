@@ -258,10 +258,15 @@ function pageHome(){
   '</div>'+
   '<section class="block"><h2>Latest Announcements</h2><div id="home-news">'+emptyBox("Announcements will appear here once published by the school.")+'</div></section>'+
   '<section class="block"><h2>Upcoming Events</h2><div id="home-events">'+emptyBox("No upcoming events published yet.")+'</div></section>'+
-  '<section class="block"><h2>School Life</h2>'+placeholderGallery(6)+'<p><a class="btn" href="#/gallery">See the Full Gallery</a></p></section>');
+  '<section class="block"><h2>School Life</h2>'+placeholderGallery(6)+'<p><a class="btn" href="#/gallery">See the Full Gallery</a></p></section>'+
+  '<section class="reviews-section" aria-label="Parent reviews"><div class="reviews-inner">'+
+  '<div class="eyebrow reviews-eyebrow">Parent Reviews</div><h2>What Parents Say</h2>'+
+  '<div id="home-reviews"><p class="reviews-empty">Parent reviews will appear here.</p></div>'+
+  '</div></section>');
   setupHighlightReveal();
   setupGallery();
   loadPublicLists();
+  loadParentReviews();
 }
 function pageAbout(){
   chrome("about",
@@ -434,6 +439,88 @@ function setupEventsCarousel(root){
     scroller.addEventListener(t,function(){dragging=false;scroller.classList.remove("dragging");});
   });
 }
+
+/* ---------- parent reviews (homepage carousel) ---------- */
+function starsHtml(rating){
+  var r=Math.max(0,Math.min(5,parseInt(rating,10)||0)), out="";
+  for(var i=1;i<=5;i++) out+='<span class="star'+(i<=r?" on":"")+'" aria-hidden="true">&#9733;</span>';
+  return '<span class="stars" role="img" aria-label="'+r+' out of 5 stars">'+out+'</span>';
+}
+function initialsOf(name){
+  var parts=String(name||"P").trim().split(/\s+/).filter(Boolean);
+  return ((parts[0]||"P")[0]+(parts.length>1?parts[parts.length-1][0]:"")).toUpperCase();
+}
+function avatarHtml(url,name,cls){
+  if(url) return '<img class="'+(cls||"review-avatar")+'" src="'+esc(url)+'" alt="" loading="lazy">';
+  return '<span class="'+(cls||"review-avatar")+' review-avatar-fallback" aria-hidden="true">'+esc(initialsOf(name))+'</span>';
+}
+function reviewCard(r,hidden){
+  return '<article class="review-card"'+(hidden?' aria-hidden="true"':"")+'>'+
+    starsHtml(r.rating)+
+    '<p class="review-body">&ldquo;'+esc(r.body)+'&rdquo;</p>'+
+    '<div class="review-person">'+avatarHtml(r.avatar_url,r.reviewer_name)+
+    '<span><b>'+esc(r.reviewer_name||"QRC Parent")+'</b><small>Parent</small></span></div></article>';
+}
+function loadParentReviews(){
+  var box=document.getElementById("home-reviews"); if(!box||!configured) return;
+  sb.from("parent_reviews").select("reviewer_name,avatar_url,rating,body,created_at")
+    .eq("status","published").order("created_at",{ascending:false}).limit(30)
+  .then(function(r){
+    var el=document.getElementById("home-reviews"); if(!el) return;
+    if(r.error||!r.data||!r.data.length){
+      el.innerHTML='<p class="reviews-empty">Parent reviews will appear here. Parents can write a review from the Parent Portal.</p>';
+      return;
+    }
+    var rows=r.data, repeats=1;
+    while(rows.length*repeats<4) repeats++;
+    var halfCount=rows.length*repeats, half="";
+    for(var i=0;i<halfCount;i++) half+=reviewCard(rows[i%rows.length],i>=rows.length);
+    var duration=Math.max(28,halfCount*8);
+    el.innerHTML='<div class="reviews-carousel" role="region" aria-roledescription="carousel" aria-label="Parent reviews" tabindex="0">'+
+      '<div class="reviews-track" style="animation-duration:'+duration+'s">'+
+      '<div class="reviews-half">'+half+'</div>'+
+      '<div class="reviews-half" aria-hidden="true">'+half+'</div></div></div>';
+    var car=el.querySelector(".reviews-carousel");
+    ["pointerdown","touchstart"].forEach(function(t){car.addEventListener(t,function(){car.classList.add("paused");},{passive:true});});
+    ["pointerup","pointercancel","pointerleave","touchend","touchcancel"].forEach(function(t){car.addEventListener(t,function(){car.classList.remove("paused");},{passive:true});});
+  });
+}
+/* Profile picture: resize/compress in browser, upload to
+   school-media/avatars/<uid>/avatar.jpg, save profiles.avatar_url.
+   Returns a Promise of the public URL (cache-busted). */
+function uploadAvatar(file,userId){
+  return new Promise(function(resolve,reject){
+    if(!file) return reject(new Error("No picture chosen."));
+    if(!/^image\//.test(file.type||"")) return reject(new Error("Please choose an image file."));
+    var img=new Image(), url=URL.createObjectURL(file);
+    img.onload=function(){
+      URL.revokeObjectURL(url);
+      var size=256, canvas=document.createElement("canvas");
+      canvas.width=size; canvas.height=size;
+      var ctx=canvas.getContext("2d"), side=Math.min(img.width,img.height);
+      ctx.drawImage(img,(img.width-side)/2,(img.height-side)/2,side,side,0,0,size,size);
+      canvas.toBlob(function(blob){
+        if(!blob) return reject(new Error("Could not process that picture."));
+        var path="avatars/"+userId+"/avatar.jpg";
+        sb.storage.from("school-media").upload(path,blob,{contentType:"image/jpeg",upsert:true})
+        .then(function(r){
+          if(r.error) return reject(r.error);
+          var pub=sb.storage.from("school-media").getPublicUrl(path);
+          var publicUrl=(pub.data&&pub.data.publicUrl||"")+"?v="+Date.now();
+          sb.from("profiles").update({avatar_url:publicUrl}).eq("id",userId).then(function(r2){
+            if(r2.error) return reject(r2.error);
+            /* keep the public review card picture in sync */
+            sb.from("parent_reviews").update({avatar_url:publicUrl}).eq("parent_id",userId)
+              .then(function(){resolve(publicUrl);},function(){resolve(publicUrl);});
+          });
+        },reject);
+      },"image/jpeg",0.85);
+    };
+    img.onerror=function(){URL.revokeObjectURL(url);reject(new Error("Could not read that picture."));};
+    img.src=url;
+  });
+}
+
 function loadPublicLists(){
   if(!configured) return;
   function showPublicNews(rows){
@@ -594,7 +681,7 @@ function pageRegister(preselected){
   var extras={
     student:'<label for="reg-admission">Admission number (if you have one)</label><input id="reg-admission" autocomplete="off"><label for="reg-class">Class (e.g. JSS 1, SS 2)</label><input id="reg-class" autocomplete="off">',
     teacher:'<label for="reg-subject">Subject you teach</label><input id="reg-subject" autocomplete="off">',
-    parent:'<label for="reg-phone">Phone number</label><input id="reg-phone" type="tel" autocomplete="tel"><label for="reg-child">Child admission number (if you know it)</label><input id="reg-child" autocomplete="off">'
+    parent:'<label for="reg-phone">Phone number</label><input id="reg-phone" type="tel" autocomplete="tel"><label for="reg-child">Child admission number (if you know it)</label><input id="reg-child" autocomplete="off"><label for="reg-avatar">Profile picture (optional)</label><input id="reg-avatar" type="file" accept="image/*"><small class="sans">Shown beside your name if you write a parent review. You can also add it later in the Parent Portal.</small>'
   };
   function chooseRole(role){
     if(!extras[role]) return;
@@ -624,12 +711,14 @@ function pageRegister(preselected){
       btn.disabled=false;
       if(r.error){msg.innerHTML='<div class="msg err">'+esc(r.error.message||"Registration failed.")+'</div>';return;}
       if(r.data&&r.data.session&&r.data.user){
+        var avatarFile=chosen==="parent"&&document.getElementById("reg-avatar")?document.getElementById("reg-avatar").files[0]:null;
         sb.from("user_roles").insert({user_id:r.data.user.id,role:chosen}).then(function(){
           msg.innerHTML='<div class="msg ok">Account created. Signing you in...</div>';
-          loadSession().then(function(){go("portal");render();});
+          var done=function(){loadSession().then(function(){go("portal");render();});};
+          if(avatarFile){uploadAvatar(avatarFile,r.data.user.id).then(done,done);}else{done();}
         });
       }else{
-        msg.innerHTML='<div class="msg ok">Account created as '+esc(chosen)+'. Check your email to confirm your account, then sign in on the Portal Login page.</div>';
+        msg.innerHTML='<div class="msg ok">Account created as '+esc(chosen)+'. Check your email to confirm your account, then sign in on the Portal Login page.'+(chosen==='parent'?' You can add your profile picture in the Parent Portal after signing in.':'')+'</div>';
         e.target.reset();chosen="";
         Array.prototype.forEach.call(document.querySelectorAll(".rolecard"),function(b){b.classList.remove("on");b.setAttribute("aria-checked","false");});
         document.getElementById("reg-extra").innerHTML="";
@@ -661,11 +750,11 @@ function loadSession(){
 
 /* ---------- portal ---------- */
 var PORTAL_NAV={
-  super_admin:[["dashboard","Dashboard"],["admins","Admin Accounts"],["codes","Result Codes"],["students","Students"],["teachers","Teachers"],["classes","Classes and Subjects"],["results-admin","Results"],["announcements","Announcements"],["events-admin","Events"],["admissions-admin","Admissions"],["settings","School Settings"],["audit","Audit Logs"]],
-  admin:[["dashboard","Dashboard"],["students","Students"],["teachers","Teachers"],["classes","Classes and Subjects"],["attendance","Attendance"],["results-admin","Results"],["announcements","Announcements"],["events-admin","Events"],["admissions-admin","Admissions"],["content","Website Content"]],
+  super_admin:[["dashboard","Dashboard"],["admins","Admin Accounts"],["codes","Result Codes"],["students","Students"],["teachers","Teachers"],["classes","Classes and Subjects"],["results-admin","Results"],["announcements","Announcements"],["events-admin","Events"],["admissions-admin","Admissions"],["reviews-admin","Parent Reviews"],["settings","School Settings"],["audit","Audit Logs"]],
+  admin:[["dashboard","Dashboard"],["students","Students"],["teachers","Teachers"],["classes","Classes and Subjects"],["attendance","Attendance"],["results-admin","Results"],["announcements","Announcements"],["events-admin","Events"],["admissions-admin","Admissions"],["reviews-admin","Parent Reviews"],["content","Website Content"]],
   teacher:[["dashboard","Dashboard"],["my-classes","My Classes"],["attendance","Attendance"],["scores","Enter Scores"],["timetable","Timetable"],["announcements","Announcements"]],
   student:[["dashboard","Dashboard"],["my-results","My Results"],["timetable","Timetable"],["my-attendance","My Attendance"],["announcements","Announcements"]],
-  parent:[["dashboard","My Children"],["child-results","Child Results"],["my-attendance","Attendance"],["announcements","Announcements"]]
+  parent:[["dashboard","My Children"],["child-results","Child Results"],["my-attendance","Attendance"],["announcements","Announcements"],["my-review","Write a Review"]]
 };
 function portalChrome(active, body){
   var role=primaryRole();
@@ -769,6 +858,8 @@ function portalPage(section){
     });
     return;
   }
+  if(section==="my-review") return pageMyReview();
+  if(section==="reviews-admin") return pageReviewsAdmin();
   if(section==="my-results"||section==="child-results"){
     portalChrome(section,'<h2 class="sans">Results</h2><p>Results are viewed with the result-checking code issued by the school Super Admin.</p><p><a class="btn" href="#/results">Check Result with Code</a></p>');
     return;
@@ -778,6 +869,131 @@ function portalPage(section){
   portalChrome(section,'<h2 class="sans">'+esc(titles[section]||section)+'</h2>'+
     emptyBox("This module is part of the next build phase. Its database tables and security rules are already in supabase/migrations/001_init.sql."));
 }
+
+/* ---------- parent: write a review + profile picture ---------- */
+function pageMyReview(){
+  var name=(state.profile&&state.profile.full_name)||"";
+  var avatar=state.profile&&state.profile.avatar_url;
+  portalChrome("my-review",
+    '<h2 class="sans">Write a Review</h2>'+
+    '<p class="sans">Your review appears in the What Parents Say section on the homepage, with your profile picture, name and star rating. You can edit or delete it any time.</p>'+
+    '<div class="card" style="margin-bottom:1rem"><h3>Profile Picture</h3><div id="avatar-msg"></div>'+
+    '<div class="avatar-row"><span id="avatar-preview">'+avatarHtml(avatar,name,"review-avatar big")+'</span>'+
+    '<span><label for="avatar-file">Choose a picture</label><input id="avatar-file" type="file" accept="image/*">'+
+    '<p style="margin:.6rem 0 0"><button class="btn small" type="button" id="avatar-btn">Upload Picture</button></p></span></div></div>'+
+    '<div class="card"><h3 id="review-form-title">Your Review</h3><div id="review-msg"></div>'+
+    '<form id="review-form"><label>Your rating</label>'+
+    '<div class="star-pick" role="radiogroup" aria-label="Star rating">'+
+    [1,2,3,4,5].map(function(n){return '<button type="button" class="star-btn" data-stars="'+n+'" role="radio" aria-checked="false" aria-label="'+n+' star'+(n>1?"s":"")+'">&#9733;</button>';}).join("")+
+    '</div><label for="review-body">What would you like to say about QRC?</label>'+
+    '<textarea id="review-body" rows="4" maxlength="1000" required placeholder="The school is a very nice school..."></textarea>'+
+    '<p style="display:flex;gap:.6rem;flex-wrap:wrap"><button class="btn" type="submit" id="review-submit">Publish Review</button>'+
+    '<button class="btn alt" type="button" id="review-delete" style="display:none">Delete My Review</button></p></form></div>');
+  var rating=5, existing=null;
+  function paintStars(){
+    Array.prototype.forEach.call(document.querySelectorAll(".star-btn"),function(b){
+      var on=parseInt(b.getAttribute("data-stars"),10)<=rating;
+      b.classList.toggle("on",on); b.setAttribute("aria-checked",parseInt(b.getAttribute("data-stars"),10)===rating?"true":"false");
+    });
+  }
+  Array.prototype.forEach.call(document.querySelectorAll(".star-btn"),function(b){
+    b.addEventListener("click",function(){rating=parseInt(b.getAttribute("data-stars"),10);paintStars();});
+  });
+  paintStars();
+  sb.from("parent_reviews").select("*").eq("parent_id",state.user.id).maybeSingle().then(function(r){
+    if(r.error){
+      document.getElementById("review-msg").innerHTML='<div class="msg info">Reviews are being set up. Please try again after the school runs the latest update.</div>';
+      return;
+    }
+    if(r.data){
+      existing=r.data; rating=r.data.rating||5; paintStars();
+      document.getElementById("review-body").value=r.data.body||"";
+      document.getElementById("review-form-title").textContent="Edit Your Review";
+      document.getElementById("review-submit").textContent="Update Review";
+      document.getElementById("review-delete").style.display="";
+      if(r.data.status==="hidden")
+        document.getElementById("review-msg").innerHTML='<div class="msg info">Your review is currently hidden by the school office. Contact the office if you have questions.</div>';
+    }
+  });
+  document.getElementById("avatar-btn").addEventListener("click",function(){
+    var file=document.getElementById("avatar-file").files[0], msg=document.getElementById("avatar-msg"), btn=this;
+    if(!file){msg.innerHTML='<div class="msg err">Choose a picture first.</div>';return;}
+    btn.disabled=true; msg.innerHTML='<div class="msg info">Uploading picture...</div>';
+    uploadAvatar(file,state.user.id).then(function(url){
+      btn.disabled=false;
+      if(state.profile) state.profile.avatar_url=url;
+      document.getElementById("avatar-preview").innerHTML=avatarHtml(url,name,"review-avatar big");
+      msg.innerHTML='<div class="msg ok">Profile picture saved. It will show beside your review.</div>';
+    },function(err){
+      btn.disabled=false;
+      msg.innerHTML='<div class="msg err">Could not upload picture. '+(err&&err.message?esc(err.message):"Please try again.")+'</div>';
+    });
+  });
+  document.getElementById("review-form").addEventListener("submit",function(e){
+    e.preventDefault();
+    var msg=document.getElementById("review-msg"), body=val("review-body");
+    if(body.length<3){msg.innerHTML='<div class="msg err">Please write a little more.</div>';return;}
+    var payload={parent_id:state.user.id,reviewer_name:name||"QRC Parent",
+      avatar_url:(state.profile&&state.profile.avatar_url)||null,rating:rating,body:body};
+    var q=existing?sb.from("parent_reviews").update(payload).eq("parent_id",state.user.id)
+                  :sb.from("parent_reviews").insert(payload);
+    q.then(function(r){
+      if(r.error){msg.innerHTML='<div class="msg err">Could not save your review. Please try again.</div>';return;}
+      msg.innerHTML='<div class="msg ok">Thank you. Your review is now '+(existing?"updated":"published")+' on the homepage.</div>';
+      if(!existing){existing={};document.getElementById("review-form-title").textContent="Edit Your Review";
+        document.getElementById("review-submit").textContent="Update Review";
+        document.getElementById("review-delete").style.display="";}
+    });
+  });
+  document.getElementById("review-delete").addEventListener("click",function(){
+    if(!window.confirm("Delete your review from the homepage?")) return;
+    sb.from("parent_reviews").delete().eq("parent_id",state.user.id).then(function(r){
+      var msg=document.getElementById("review-msg");
+      if(r.error){msg.innerHTML='<div class="msg err">Could not delete your review.</div>';return;}
+      existing=null; document.getElementById("review-body").value=""; rating=5; paintStars();
+      document.getElementById("review-form-title").textContent="Your Review";
+      document.getElementById("review-submit").textContent="Publish Review";
+      document.getElementById("review-delete").style.display="none";
+      msg.innerHTML='<div class="msg ok">Your review has been deleted.</div>';
+    });
+  });
+}
+/* ---------- admin: moderate parent reviews ---------- */
+function pageReviewsAdmin(){
+  portalChrome("reviews-admin",'<h2 class="sans">Parent Reviews</h2>'+
+    '<p class="sans">Reviews parents publish on the homepage. Hide one to take it off the homepage without deleting it.</p>'+
+    '<div id="reviews-admin-list">'+emptyBox("Loading...")+'</div>');
+  function load(){
+    sb.from("parent_reviews").select("*").order("created_at",{ascending:false}).limit(100).then(function(r){
+      var el=document.getElementById("reviews-admin-list"); if(!el) return;
+      if(r.error){el.innerHTML=emptyBox("Parent reviews are being set up. Run migration 004_parent_reviews.sql, then reload.");return;}
+      if(!r.data||!r.data.length){el.innerHTML=emptyBox("No parent reviews yet.");return;}
+      el.innerHTML=r.data.map(function(rev){
+        return '<article class="card" style="margin-bottom:.8rem"><div class="review-person">'+
+          avatarHtml(rev.avatar_url,rev.reviewer_name)+
+          '<span><b>'+esc(rev.reviewer_name||"QRC Parent")+'</b><small>Parent · '+esc(rev.status)+' · '+esc((rev.created_at||"").slice(0,10))+'</small></span></div>'+
+          starsHtml(rev.rating)+'<p>'+esc(rev.body)+'</p>'+
+          '<p style="display:flex;gap:.6rem;flex-wrap:wrap;margin-bottom:0">'+
+          '<button class="btn small" data-rev-toggle="'+esc(rev.id)+'" data-rev-status="'+esc(rev.status)+'">'+(rev.status==="published"?"Hide":"Publish")+'</button>'+
+          '<button class="btn small alt" data-rev-del="'+esc(rev.id)+'">Delete</button></p></article>';
+      }).join("");
+      Array.prototype.forEach.call(el.querySelectorAll("[data-rev-toggle]"),function(b){
+        b.addEventListener("click",function(){
+          var next=b.getAttribute("data-rev-status")==="published"?"hidden":"published";
+          sb.from("parent_reviews").update({status:next}).eq("id",b.getAttribute("data-rev-toggle")).then(load);
+        });
+      });
+      Array.prototype.forEach.call(el.querySelectorAll("[data-rev-del]"),function(b){
+        b.addEventListener("click",function(){
+          if(!window.confirm("Delete this parent review permanently?")) return;
+          sb.from("parent_reviews").delete().eq("id",b.getAttribute("data-rev-del")).then(load);
+        });
+      });
+    });
+  }
+  load();
+}
+
 function loadAnnouncements(id,adminMode){
   var q=sb.from("announcements").select("id,title,body,audience,status,created_at").order("created_at",{ascending:false}).limit(50);
   if(!adminMode) q=q.eq("status","published");

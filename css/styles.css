@@ -563,3 +563,63 @@ header.site{position:sticky!important;top:0!important;z-index:70!important}
   .lightbox-img-in{animation:none!important}
   .lightbox-btn{transition:none!important}
 }
+
+/* Parent Reviews: full-width wine section, auto carousel of white cards */
+.reviews-section{
+  width:100vw;margin:2.5rem calc(50% - 50vw) -1rem;
+  background:linear-gradient(135deg,#4a0e1c,#7a1230 60%,#5c0f26);
+  color:#fff;padding:3rem 0 3.2rem;overflow:hidden;
+}
+.reviews-inner{max-width:1240px;margin:auto;padding:0 1.2rem}
+.reviews-eyebrow{color:#f7ecd0}
+.reviews-section h2{color:#fff;margin:.2rem 0 1.4rem}
+.reviews-empty{color:rgba(255,255,255,.88);font-family:var(--sans);max-width:560px}
+.reviews-carousel{
+  overflow:hidden;max-width:100%;padding:.6rem 0 1.1rem;
+  -webkit-mask-image:linear-gradient(90deg,transparent,#000 4%,#000 96%,transparent);
+  mask-image:linear-gradient(90deg,transparent,#000 4%,#000 96%,transparent);
+}
+@keyframes qrcReviewsScroll{from{transform:translateX(0)}to{transform:translateX(-50%)}}
+.reviews-track{display:flex;width:max-content;max-width:none;animation:qrcReviewsScroll 36s linear infinite;will-change:transform}
+.reviews-half{display:flex;gap:1.25rem;padding-right:1.25rem;align-items:stretch;flex:none}
+.reviews-carousel:hover .reviews-track,
+.reviews-carousel:focus-within .reviews-track,
+.reviews-carousel:active .reviews-track,
+.reviews-carousel.paused .reviews-track{animation-play-state:paused}
+.review-card{
+  display:flex;flex-direction:column;align-items:flex-start;
+  flex:0 0 clamp(280px,85vw,340px);max-width:340px;box-sizing:border-box;
+  background:#fff;color:var(--ink);border-radius:20px;padding:1.5rem;
+  box-shadow:0 14px 34px rgba(0,0,0,.28);
+}
+.review-body{margin:.7rem 0 1.2rem;color:#5f4b54}
+.review-person{display:flex;align-items:center;gap:.8rem;margin-top:auto;font-family:var(--sans)}
+.review-person b{display:block;color:#4a0e1c;line-height:1.25}
+.review-person small{display:block;color:#8a6b76}
+.review-avatar{
+  width:54px;height:54px;border-radius:50%;object-fit:cover;flex:none;
+  border:3px solid #f7ecd0;background:#fce4ec;
+}
+.review-avatar.big{width:84px;height:84px}
+.review-avatar-fallback{
+  display:grid;place-items:center;background:#7a1230;color:#fff;
+  font-family:var(--sans);font-weight:700;font-size:1.05rem;
+}
+.stars{display:inline-flex;gap:.15rem;font-size:1.25rem;line-height:1}
+.stars .star{color:#e5d3da}
+.stars .star.on{color:#c9a227}
+.star-pick{display:flex;gap:.35rem;margin:.3rem 0 1rem}
+.star-btn{
+  background:none;border:0;padding:.2rem;cursor:pointer;
+  font-size:2.1rem;line-height:1;color:#e5d3da;transition:transform .15s ease,color .15s ease;
+}
+.star-btn.on{color:#c9a227}
+.star-btn:hover{transform:scale(1.15)}
+.avatar-row{display:flex;gap:1.2rem;align-items:center;flex-wrap:wrap}
+@media (prefers-reduced-motion:reduce){
+  .reviews-carousel{overflow-x:auto;scrollbar-width:none;-webkit-mask-image:none;mask-image:none}
+  .reviews-carousel::-webkit-scrollbar{display:none}
+  .reviews-track{animation:none!important}
+  .reviews-half[aria-hidden="true"],
+  .reviews-half>.review-card[aria-hidden="true"]{display:none}
+}
