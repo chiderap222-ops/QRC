@@ -365,7 +365,7 @@ function pageHome(){
   '<div class="hero" style="background-image:linear-gradient(rgba(20,0,10,.62),rgba(20,0,10,.55)),url('+(window.QRC_HERO||"")+')"><div class="motto">'+esc(SCHOOL.motto)+'</div>'+
   '<h1>Welcome to Queen of the Rosary Comprehensive Secondary School, Eziowelle</h1>'+
   '<p>A Catholic secondary school in Idemili North, Anambra State, founded in '+SCHOOL.founded+', forming students in knowledge, discipline and service.</p>'+
-  '<div class="cta"><a class="btn sky" href="#/admissions">Admissions</a><a class="btn alt" href="#/results">Check Result</a><a class="btn alt" href="#/portal-gateway">Portal Login</a><a class="btn" href="#/admissions">Apply for Admission</a></div></div>'+
+  '<div class="cta"><a class="btn sky" href="#/contact">Contact Us</a><a class="btn alt" href="#/results">Check Result</a><a class="btn alt" href="#/portal-gateway">Portal Login</a><a class="btn" href="#/admissions">Apply for Admission</a></div></div>'+
   '<section class="block about-home"><div class="about-home-inner">'+
   '<img class="about-crest" src="'+(window.QRC_LOGO||"")+'" alt="QRC school crest">'+
   '<div><h2>About the School</h2>'+
