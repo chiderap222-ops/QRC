@@ -52,8 +52,11 @@ function chrome(active, body){
   '</div><div class="wrap footer-bottom">© '+new Date().getFullYear()+' '+esc(SCHOOL.name)+', Eziowelle. '+esc(SCHOOL.motto)+'.</div></footer>';
   window.scrollTo(0,0);
   var hb=document.getElementById("hamburger"), mn=document.getElementById("mainnav");
-  if(hb&&mn){hb.onclick=function(){var open=mn.classList.toggle("open");hb.classList.toggle("open",open);hb.setAttribute("aria-expanded",open?"true":"false");hb.setAttribute("aria-label",open?"Close menu":"Open menu");};
-  mn.addEventListener("click",function(e){if(e.target.tagName==="A"){mn.classList.remove("open");hb.classList.remove("open");hb.setAttribute("aria-expanded","false");}});}
+  if(hb&&mn){var placeMenu=function(){var hd=document.querySelector("header.site");if(!hd)return;var bottom=Math.max(0,hd.getBoundingClientRect().bottom);mn.style.top=bottom+"px";mn.style.height="calc(100dvh - "+bottom+"px)";};
+  var closeMenu=function(){mn.classList.remove("open");hb.classList.remove("open");hb.setAttribute("aria-expanded","false");hb.setAttribute("aria-label","Open menu");document.body.style.overflow="";};
+  hb.onclick=function(){var open=mn.classList.toggle("open");hb.classList.toggle("open",open);hb.setAttribute("aria-expanded",open?"true":"false");hb.setAttribute("aria-label",open?"Close menu":"Open menu");document.body.style.overflow=open?"hidden":"";if(open)placeMenu();};
+  window.addEventListener("resize",function(){if(window.innerWidth>820){closeMenu();mn.style.top="";mn.style.height="";}else if(mn.classList.contains("open"))placeMenu();});
+  mn.addEventListener("click",function(e){if(e.target.tagName==="A")closeMenu();});}
 }
 function placeholderGallery(n){
   var items=(window.QRC_GALLERY||[]).slice(0,n);
