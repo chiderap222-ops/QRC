@@ -1449,7 +1449,7 @@ function loadSession(){
 var PORTAL_NAV={
   super_admin:[["dashboard","Dashboard"],["admins","Admin Accounts"],["codes","Result Codes"],["students","Students"],["teachers","Teachers"],["classes","Classes and Subjects"],["subject-registration","Subject Registration"],["resources","Learning Resources"],["online-classes","Online Classes"],["payments-admin","Payments"],["results-admin","Results"],["announcements","Announcements"],["events-admin","Events"],["admissions-admin","Admissions"],["reviews-admin","Parent Reviews"],["settings","School Settings"],["audit","Audit Logs"],["profile","My Profile"]],
   admin:[["dashboard","Dashboard"],["students","Students"],["teachers","Teachers"],["classes","Classes and Subjects"],["subject-registration","Subject Registration"],["resources","Learning Resources"],["online-classes","Online Classes"],["payments-admin","Payments"],["attendance","Attendance"],["results-admin","Results"],["announcements","Announcements"],["events-admin","Events"],["admissions-admin","Admissions"],["reviews-admin","Parent Reviews"],["settings","School Settings"],["content","Website Content"],["profile","My Profile"]],
-  teacher:[["dashboard","Dashboard"],["my-classes","My Classes"],["subject-registration","Subject Registration"],["resources","Learning Resources"],["online-classes","Online Classes"],["fees","Fees & Payments"],["attendance","Attendance"],["scores","Enter Scores"],["timetable","Timetable"],["announcements","Announcements"],["profile","My Profile"]],
+  teacher:[["dashboard","Dashboard"],["my-classes","My Classes"],["subject-registration","Subject Registration"],["resources","Learning Resources"],["online-classes","Online Classes"],["attendance","Attendance"],["scores","Enter Scores"],["timetable","Timetable"],["announcements","Announcements"],["profile","My Profile"]],
   student:[["dashboard","Dashboard"],["my-results","My Results"],["my-attendance","Attendance"],["fees","Fees"],["online-classes","Online Classes"],["resources","Learning Resources"],["subject-registration","Subject Registration"],["timetable","Timetable"],["announcements","Announcements"],["profile","My Profile"]],
   parent:[["dashboard","My Children"],["child-results","Child Results"],["my-attendance","Attendance"],["fees","Fees"],["resources","Learning Resources"],["online-classes","Online Classes"],["announcements","Announcements"],["my-review","Write a Review"],["profile","My Profile"]]
 };
@@ -2609,7 +2609,7 @@ function pageSubjectRegistration(){
 function pageSchoolSettings(){
   portalChrome("settings",
     '<h2 class="sans">School Settings</h2><div id="settings-msg"></div>'+
-    '<div class="card"><p class="sans">Bank details saved here show on every student, parent and teacher Fees page. '+
+    '<div class="card"><p class="sans">Bank details saved here show on every student and parent Fees page. '+
     'For online payment, paste only the Paystack <b>public</b> key. Never paste the secret key here.</p>'+
     '<form id="settings-form"><div class="dash-grid">'+
     '<label>Bank name<input id="set-bank" maxlength="120"></label>'+
