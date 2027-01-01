@@ -245,7 +245,7 @@ function pageLogin(){
   '<label for="li-pass">Password</label><input id="li-pass" type="password" required autocomplete="current-password">'+
   '<p><button class="btn" type="submit" id="li-btn">Sign In</button></p></form>'+
   '<p class="sans"><a href="#" id="li-forgot">Forgot password?</a></p>'+
-  '<hr><h3 class="sans">New to QRC?</h3><p>Students, teachers and parents can create an account here. Admin accounts are created by the Super Admin.</p>'+
+  '<hr><h3 class="sans">New to QRC?</h3><p>Students, teachers and parents can create an account here.</p>'+
   '<p><a class="btn" href="#/register">Register</a></p></div>');
   document.getElementById("li-form").addEventListener("submit",function(e){
     e.preventDefault();
@@ -283,7 +283,7 @@ function pageRegister(){
   '<label for="reg-pass2">Confirm password</label><input id="reg-pass2" type="password" required minlength="6" autocomplete="new-password">'+
   '<p><button class="btn" type="submit" id="reg-btn">Create Account</button></p></form>'+
   '<p class="sans">Already have an account? <a href="#/login">Portal Login</a></p>'+
-  '<p class="sans" style="opacity:.8">Admin accounts are created by the Super Admin only.</p></div>');
+  '</div>');
   var chosen="";
   var extras={
     student:'<label for="reg-admission">Admission number (if you have one)</label><input id="reg-admission" autocomplete="off"><label for="reg-class">Class (e.g. JSS 1, SS 2)</label><input id="reg-class" autocomplete="off">',
