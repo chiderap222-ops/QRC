@@ -1044,79 +1044,267 @@ function pageLogin(roleKey){
     });
   });
 }
-function pageRegister(preselected){
-  if(!configured) return setupScreen();
-  if(state.user) return go("portal");
-  var roles=[["student","Student","I am a student of QRC"],["teacher","Teacher","I teach at QRC"],["parent","Parent","I am a parent or guardian"]];
+/* ---------- registration (role-specific pages, reference structure) ----------
+   Clicking Student / Teacher / Parent Registration opens ONLY that
+   role's form: no student/teacher/parent selector is shown on any
+   registration page. Direct #/register (no role) goes to the portal
+   gateway ("Who are you?") where the role is chosen. */
+function regSelect(id, options, placeholder, attrs) {
+  return '<select id="' + id + '" ' + (attrs || '') + '><option value="">' + esc(placeholder) + '</option>' +
+    options.map(function (o) { return '<option value="' + esc(o) + '">' + esc(o) + '</option>'; }).join("") + '</select>';
+}
+function regCardHead(title, sub) {
+  return '<div class="reg-head"><img class="reg-crest" src="' + (window.QRC_LOGO || "") + '" alt="QRC school crest">' +
+    '<div><p class="reg-eyebrow">' + esc(SCHOOL.name) + ', Eziowelle</p>' +
+    '<h1>' + esc(title) + '</h1><p class="reg-sub">' + esc(sub) + '</p></div></div>';
+}
+function regShell(title, sub, inner) {
   chrome("",
-  '<div class="formcard" style="max-width:640px"><div class="eyebrow">School Portal</div><h2 class="form-title">Registration</h2>'+
-  '<p>First, tell us what you want to sign up as.</p><div id="reg-msg"></div>'+
-  '<div class="rolepick" role="radiogroup" aria-label="Sign up as">'+
-  roles.map(function(r){return '<button type="button" class="rolecard" data-role="'+r[0]+'" role="radio" aria-checked="false"><b>'+r[1]+'</b><span>'+r[2]+'</span></button>';}).join("")+
-  '</div>'+
-  '<form id="reg-form"><label for="reg-name">Full name</label><input id="reg-name" required autocomplete="name">'+
-  '<label for="reg-email">Email</label><input id="reg-email" type="email" required autocomplete="email">'+
-  '<div id="reg-extra"></div>'+
-  '<label for="reg-pass">Password</label><input id="reg-pass" type="password" required minlength="6" autocomplete="new-password">'+
-  '<label for="reg-pass2">Confirm password</label><input id="reg-pass2" type="password" required minlength="6" autocomplete="new-password">'+
-  '<p><button class="btn" type="submit" id="reg-btn">Create Account</button></p></form>'+
-  '<p class="sans">Already have an account? <a href="#/login">Portal Login</a></p>'+
-  '</div>');
-  var chosen="";
-  var extras={
-    student:'<label for="reg-admission">Admission number (if you have one)</label><input id="reg-admission" autocomplete="off"><label for="reg-class">Class (e.g. JSS 1, SS 2)</label><input id="reg-class" autocomplete="off"><label for="reg-avatar">Profile picture (optional)</label><input id="reg-avatar" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif"><small class="sans">You can also add it later in your portal under My Profile.</small>',
-    teacher:'<label for="reg-subject">Subject you teach</label><input id="reg-subject" autocomplete="off"><label for="reg-avatar">Profile picture (optional)</label><input id="reg-avatar" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif"><small class="sans">You can also add it later in your portal under My Profile.</small>',
-    parent:'<label for="reg-phone">Phone number</label><input id="reg-phone" type="tel" autocomplete="tel"><label for="reg-child">Child admission number (if you know it)</label><input id="reg-child" autocomplete="off"><label for="reg-avatar">Profile picture (optional)</label><input id="reg-avatar" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif"><small class="sans">Shown beside your name if you write a parent review. You can also add it later in your portal under My Profile.</small>'
-  };
-  function chooseRole(role){
-    if(!extras[role]) return;
-    chosen=role;
-    Array.prototype.forEach.call(document.querySelectorAll(".rolecard"),function(b){
-      var on=b.getAttribute("data-role")===role;b.classList.toggle("on",on);b.setAttribute("aria-checked",on?"true":"false");
+    '<div class="reg-wrap"><a class="reg-back" href="#/portal-gateway">&larr; All portals</a>' +
+    '<section class="reg-card">' + regCardHead(title, sub) +
+    '<div id="reg-msg" aria-live="polite"></div>' + inner +
+    '<p class="sans reg-login-link">Already have an account? <a href="#/login">Portal Login</a></p>' +
+    '</section></div>');
+}
+/* Upload an already-compressed square JPEG blob as the profile /
+   passport picture and save it on the profile. */
+function uploadAvatarBlob(blob, userId) {
+  var path = "avatars/" + userId + "/avatar.jpg";
+  return sb.storage.from("school-media").upload(path, blob, { contentType: "image/jpeg", upsert: true })
+    .then(function (r) {
+      if (r.error) throw r.error;
+      var pub = sb.storage.from("school-media").getPublicUrl(path);
+      var publicUrl = (pub.data && pub.data.publicUrl || "") + "?v=" + Date.now();
+      return sb.from("profiles").update({ avatar_url: publicUrl }).eq("id", userId).then(function (r2) {
+        if (r2.error) throw r2.error;
+        return publicUrl;
+      });
     });
-    document.getElementById("reg-extra").innerHTML=extras[chosen]||"";
-    document.getElementById("reg-msg").innerHTML="";
-  }
-  Array.prototype.forEach.call(document.querySelectorAll(".rolecard"),function(btn){
-    btn.addEventListener("click",function(){chooseRole(btn.getAttribute("data-role"));});
-  });
-  if(preselected) chooseRole(preselected);
-  document.getElementById("reg-form").addEventListener("submit",function(e){
-    e.preventDefault();
-    var msg=document.getElementById("reg-msg"),btn=document.getElementById("reg-btn");
-    if(!chosen){msg.innerHTML='<div class="msg err">Please choose what you want to sign up as: Student, Teacher or Parent.</div>';window.scrollTo(0,0);return;}
-    var pass=document.getElementById("reg-pass").value;
-    if(pass!==document.getElementById("reg-pass2").value){msg.innerHTML='<div class="msg err">Passwords do not match.</div>';return;}
-    var regAvatar=document.getElementById("reg-avatar");
-    if(regAvatar&&regAvatar.files[0]){
-      var avatarErr=imageFileError(regAvatar.files[0],"profile picture");
-      if(avatarErr){msg.innerHTML='<div class="msg err">'+esc(avatarErr)+'</div>';return;}
+}
+/* Shared account creation. afterSession(userId) runs (best effort)
+   when a session is returned; details also travel in user metadata
+   so nothing is lost if email confirmation is required first. */
+function finishSignup(role, meta, email, pass, afterSession, msg, btn, noSessionNote) {
+  btn.disabled = true;
+  msg.innerHTML = '<div class="msg info">Creating your ' + esc(role) + ' account...</div>';
+  sb.auth.signUp({ email: email, password: pass, options: { data: meta } }).then(function (r) {
+    if (r.error) {
+      btn.disabled = false;
+      msg.innerHTML = '<div class="msg err">' + esc(r.error.message || "Registration failed.") + '</div>';
+      return;
     }
-    var meta={full_name:val("reg-name"),requested_role:chosen};
-    ["admission","class","subject","phone","child"].forEach(function(k){
-      var el=document.getElementById("reg-"+k);if(el&&el.value.trim())meta[k==="child"?"child_admission_number":k]=el.value.trim();
-    });
-    btn.disabled=true;msg.innerHTML='<div class="msg info">Creating your '+esc(chosen)+' account...</div>';
-    sb.auth.signUp({email:val("reg-email"),password:pass,options:{data:meta}}).then(function(r){
-      btn.disabled=false;
-      if(r.error){msg.innerHTML='<div class="msg err">'+esc(r.error.message||"Registration failed.")+'</div>';return;}
-      if(r.data&&r.data.session&&r.data.user){
-        var avatarFile=document.getElementById("reg-avatar")?document.getElementById("reg-avatar").files[0]:null;
-        sb.from("user_roles").insert({user_id:r.data.user.id,role:chosen}).then(function(){
-          msg.innerHTML='<div class="msg ok">Account created. Signing you in...</div>';
-          var done=function(){loadSession().then(function(){go("portal");render();});};
-          if(avatarFile){uploadAvatar(avatarFile,r.data.user.id).then(done,done);}else{done();}
-        });
-      }else{
-        msg.innerHTML='<div class="msg ok">Account created as '+esc(chosen)+'. Check your email to confirm your account, then sign in on the Portal Login page.'+' You can add your profile picture in your portal under My Profile after signing in.'+'</div>';
-        e.target.reset();chosen="";
-        Array.prototype.forEach.call(document.querySelectorAll(".rolecard"),function(b){b.classList.remove("on");b.setAttribute("aria-checked","false");});
-        document.getElementById("reg-extra").innerHTML="";
-      }
-    });
+    if (r.data && r.data.session && r.data.user) {
+      var uid = r.data.user.id;
+      sb.from("user_roles").insert({ user_id: uid, role: role }).then(function () {
+        msg.innerHTML = '<div class="msg ok">Account created. Signing you in...</div>';
+        var done = function () { loadSession().then(function () { go("portal"); render(); }); };
+        if (afterSession) { afterSession(uid).then(done, done); } else { done(); }
+      });
+    } else {
+      btn.disabled = false;
+      msg.innerHTML = '<div class="msg ok">Account created as ' + esc(role) +
+        '. Check your email to confirm your account, then sign in on the Portal Login page.' +
+        (noSessionNote ? ' ' + esc(noSessionNote) : '') + '</div>';
+      window.scrollTo(0, 0);
+    }
   });
 }
 
+function pageStudentRegister() {
+  var thisYear = new Date().getFullYear();
+  regShell("Student registration",
+    "Create your QRC student portal account. Complete every section below; your passport photograph is required.",
+    '<form id="reg-form" novalidate>' +
+    '<fieldset class="reg-group"><legend>Student information</legend><div class="adm-grid">' +
+      '<div class="adm-field adm-full"><label for="reg-photo">Passport photograph *</label>' +
+        '<div class="reg-photo"><button type="button" class="reg-photo-preview" id="reg-photo-preview" aria-label="Choose passport photograph">' +
+          '<span id="reg-photo-placeholder">Passport<br>photo</span></button>' +
+        '<span><button type="button" class="btn alt" id="reg-photo-btn">Choose photo</button>' +
+        '<small class="adm-help reg-photo-help">A clear passport photograph is required before you can submit.</small></span></div>' +
+        '<input id="reg-photo" class="reg-file-hidden" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif"></div>' +
+      admField("reg-name", "Full name *", admInput("reg-name", 'required maxlength="120" autocomplete="name" placeholder="e.g. Adaeze Mary Okafor"'), true) +
+      admField("reg-gender", "Gender *", regSelect("reg-gender", ["Female", "Male"], "Select gender", "required")) +
+      admField("reg-dob", "Date of birth", admInput("reg-dob", 'type="date"')) +
+      admField("reg-admission-year", "Admission year", admInput("reg-admission-year", 'type="number" min="1991" max="' + (thisYear + 1) + '" inputmode="numeric" placeholder="e.g. ' + thisYear + '"')) +
+      admField("reg-class", "Current class *", regSelect("reg-class", ["JSS 1", "JSS 2", "JSS 3", "SS 1", "SS 2", "SS 3"], "Select current class", "required")) +
+      admField("reg-track", "Science, Arts or Commercial (SS only)",
+        '<select id="reg-track"><option value="">Not yet decided</option><option value="Science">Science</option>' +
+        '<option value="Arts">Arts</option><option value="Commercial">Commercial</option></select>') +
+      admField("reg-session", "Academic session", regSelect("reg-session", admissionSessions(), "Select academic session")) +
+      admField("reg-term", "Current term", regSelect("reg-term", ["First Term", "Second Term", "Third Term"], "Select current term")) +
+    '</div></fieldset>' +
+    '<fieldset class="reg-group"><legend>Parent / guardian</legend><div class="adm-grid">' +
+      admField("reg-guardian", "Parent / guardian name *", admInput("reg-guardian", 'required maxlength="120" autocomplete="name"')) +
+      admField("reg-guardian-phone", "Parent / guardian phone *", admInput("reg-guardian-phone", 'type="tel" required maxlength="30" inputmode="tel" autocomplete="tel"')) +
+      admField("reg-guardian-email", "Parent email", admInput("reg-guardian-email", 'type="email" maxlength="160" autocomplete="email"')) +
+      admField("reg-address", "Home address", admInput("reg-address", 'maxlength="500" autocomplete="street-address"')) +
+    '</div></fieldset>' +
+    '<fieldset class="reg-group"><legend>Portal account</legend><div class="adm-grid">' +
+      admField("reg-admission", "Admission number (if you have one)", admInput("reg-admission", 'maxlength="40" autocomplete="off"')) +
+      admField("reg-email", "Email *", admInput("reg-email", 'type="email" required maxlength="160" autocomplete="email"')) +
+      admField("reg-pass", "Password *", admInput("reg-pass", 'type="password" required minlength="6" autocomplete="new-password"')) +
+      admField("reg-pass2", "Confirm password *", admInput("reg-pass2", 'type="password" required minlength="6" autocomplete="new-password"')) +
+    '</div></fieldset>' +
+    '<button class="btn reg-submit" type="submit" id="reg-btn" disabled>Submit registration</button>' +
+    '<p class="adm-help reg-hint" id="reg-hint">Add your passport photograph to continue.</p>' +
+    '</form>');
+
+  var form = document.getElementById("reg-form");
+  var msg = document.getElementById("reg-msg");
+  var btn = document.getElementById("reg-btn");
+  var hint = document.getElementById("reg-hint");
+  var photoInput = document.getElementById("reg-photo");
+  var photoBlob = null, photoUrl = "";
+
+  function isSenior() { return /^SS /.test(val("reg-class")); }
+  function refreshSubmit() {
+    var ready = !!photoBlob && form.checkValidity() &&
+      document.getElementById("reg-pass").value.length >= 6 &&
+      document.getElementById("reg-pass").value === document.getElementById("reg-pass2").value &&
+      (!isSenior() || !!val("reg-track"));
+    btn.disabled = !ready;
+    hint.textContent = !photoBlob ? "Add your passport photograph to continue."
+      : (isSenior() && !val("reg-track")) ? "Senior students: choose Science, Arts or Commercial."
+      : ready ? "" : "Complete the required fields marked * to continue.";
+  }
+  document.getElementById("reg-photo-btn").addEventListener("click", function () { photoInput.click(); });
+  document.getElementById("reg-photo-preview").addEventListener("click", function () { photoInput.click(); });
+  photoInput.addEventListener("change", function () {
+    var file = photoInput.files && photoInput.files[0];
+    photoBlob = null;
+    if (photoUrl) { URL.revokeObjectURL(photoUrl); photoUrl = ""; }
+    document.getElementById("reg-photo-preview").innerHTML = '<span id="reg-photo-placeholder">Passport<br>photo</span>';
+    refreshSubmit();
+    if (!file) return;
+    var err = imageFileError(file, "passport photograph");
+    if (err) { msg.innerHTML = '<div class="msg err">' + esc(err) + '</div>'; return; }
+    /* Silent compression: small square JPEG before anything is sent. */
+    compressImage(file, { maxSize: 300, quality: 0.82, targetKB: 80, label: "passport photograph" })
+      .then(function (blob) {
+        if (photoInput.files[0] !== file) return;
+        photoBlob = blob;
+        photoUrl = URL.createObjectURL(blob);
+        document.getElementById("reg-photo-preview").innerHTML =
+          '<img src="' + photoUrl + '" alt="Selected passport photograph preview">';
+        msg.innerHTML = "";
+        refreshSubmit();
+      }, function (e) {
+        if (photoInput.files[0] !== file) return;
+        msg.innerHTML = '<div class="msg err">' + esc(e.message || "That photograph could not be read. Please choose another photo.") + '</div>';
+      });
+  });
+  form.addEventListener("input", refreshSubmit);
+  form.addEventListener("change", refreshSubmit);
+  refreshSubmit();
+
+  form.addEventListener("submit", function (e) {
+    e.preventDefault();
+    if (!photoBlob) {
+      msg.innerHTML = '<div class="msg err">Please add your passport photograph before submitting.</div>';
+      window.scrollTo(0, 0); return;
+    }
+    if (isSenior() && !val("reg-track")) {
+      msg.innerHTML = '<div class="msg err">Senior students: please choose Science, Arts or Commercial.</div>';
+      document.getElementById("reg-track").focus(); return;
+    }
+    if (document.getElementById("reg-pass").value !== document.getElementById("reg-pass2").value) {
+      msg.innerHTML = '<div class="msg err">Passwords do not match.</div>'; return;
+    }
+    var details = {
+      full_name: val("reg-name"),
+      admission_number: val("reg-admission") || null,
+      gender: val("reg-gender").toLowerCase(),
+      date_of_birth: val("reg-dob") || null,
+      admission_year: val("reg-admission-year") ? parseInt(val("reg-admission-year"), 10) : null,
+      current_class: val("reg-class"),
+      track: val("reg-track") || null,
+      academic_session: val("reg-session") || null,
+      current_term: val("reg-term") || null,
+      guardian_name: val("reg-guardian"),
+      guardian_phone: val("reg-guardian-phone"),
+      guardian_email: val("reg-guardian-email") || null,
+      home_address: val("reg-address") || null
+    };
+    var meta = { full_name: details.full_name, requested_role: "student" };
+    Object.keys(details).forEach(function (k) { if (details[k] != null && k !== "full_name") meta[k] = details[k]; });
+    var blob = photoBlob;
+    finishSignup("student", meta, val("reg-email"), document.getElementById("reg-pass").value,
+      function (uid) {
+        /* Passport first, then the details row. If migration 006 has
+           not been run yet the details still live in user metadata,
+           so the registration is never lost. */
+        return uploadAvatarBlob(blob, uid).then(function (url) {
+          details.photo_url = url;
+        }, function () {}).then(function () {
+          var row = { user_id: uid };
+          Object.keys(details).forEach(function (k) { row[k] = details[k]; });
+          return sb.from("student_details").upsert(row, { onConflict: "user_id" }).then(function () {}, function () {});
+        });
+      },
+      msg, btn,
+      "Your details are saved with your account; add your passport photograph in your portal under My Profile after signing in.");
+  });
+}
+
+function pageRoleRegister(role) {
+  var isTeacher = role === "teacher";
+  var extra = isTeacher
+    ? admField("reg-subject", "Subject you teach", admInput("reg-subject", 'maxlength="80" autocomplete="off"'))
+    : admField("reg-phone", "Phone number", admInput("reg-phone", 'type="tel" maxlength="30" inputmode="tel" autocomplete="tel"')) +
+      admField("reg-child", "Child admission number (if you know it)", admInput("reg-child", 'maxlength="40" autocomplete="off"'));
+  regShell(isTeacher ? "Teacher registration" : "Parent registration",
+    isTeacher ? "Create your QRC teacher portal account."
+              : "Create your QRC parent portal account to follow your child's progress.",
+    '<form id="reg-form" novalidate><div class="adm-grid">' +
+      admField("reg-name", "Full name *", admInput("reg-name", 'required maxlength="120" autocomplete="name"'), true) +
+      admField("reg-email", "Email *", admInput("reg-email", 'type="email" required maxlength="160" autocomplete="email"'), true) +
+      extra +
+      '<div class="adm-field adm-full"><label for="reg-avatar">Profile picture (optional)</label>' +
+        '<input id="reg-avatar" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif">' +
+        '<small class="adm-help">' + (isTeacher
+          ? "You can also add it later in your portal under My Profile."
+          : "Shown beside your name if you write a parent review. You can also add it later in your portal under My Profile.") +
+        '</small></div>' +
+      admField("reg-pass", "Password *", admInput("reg-pass", 'type="password" required minlength="6" autocomplete="new-password"')) +
+      admField("reg-pass2", "Confirm password *", admInput("reg-pass2", 'type="password" required minlength="6" autocomplete="new-password"')) +
+    '</div>' +
+    '<button class="btn reg-submit" type="submit" id="reg-btn">Submit registration</button></form>');
+
+  document.getElementById("reg-form").addEventListener("submit", function (e) {
+    e.preventDefault();
+    var msg = document.getElementById("reg-msg"), btn = document.getElementById("reg-btn");
+    if (!e.target.checkValidity()) { e.target.reportValidity(); return; }
+    if (document.getElementById("reg-pass").value !== document.getElementById("reg-pass2").value) {
+      msg.innerHTML = '<div class="msg err">Passwords do not match.</div>'; return;
+    }
+    var avatarInput = document.getElementById("reg-avatar");
+    var avatarFile = avatarInput && avatarInput.files[0];
+    if (avatarFile) {
+      var avatarErr = imageFileError(avatarFile, "profile picture");
+      if (avatarErr) { msg.innerHTML = '<div class="msg err">' + esc(avatarErr) + '</div>'; return; }
+    }
+    var meta = { full_name: val("reg-name"), requested_role: role };
+    [["subject", "subject"], ["phone", "phone"], ["child", "child_admission_number"]].forEach(function (pair) {
+      var el = document.getElementById("reg-" + pair[0]);
+      if (el && el.value.trim()) meta[pair[1]] = el.value.trim();
+    });
+    finishSignup(role, meta, val("reg-email"), document.getElementById("reg-pass").value,
+      avatarFile ? function (uid) { return uploadAvatar(avatarFile, uid); } : null,
+      msg, btn,
+      "You can add your profile picture in your portal under My Profile after signing in.");
+  });
+}
+
+function pageRegister(preselected) {
+  if (!configured) return setupScreen();
+  if (state.user) return go("portal");
+  if (preselected === "student") return pageStudentRegister();
+  if (preselected === "teacher" || preselected === "parent") return pageRoleRegister(preselected);
+  /* No role chosen (or admin, which is never self-registered):
+     choose at the portal gateway first. */
+  go("portal-gateway");
+  return pagePortalGateway();
+}
 function loadSession(){
   if(!configured) return Promise.resolve();
   return sb.auth.getSession().then(function(r){
