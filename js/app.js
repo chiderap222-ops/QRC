@@ -65,6 +65,31 @@ function placeholderGallery(n){
 function emptyBox(text){return '<div class="empty">'+esc(text)+"</div>";}
 
 /* ---------- public pages ---------- */
+/* Homepage highlight cards: staggered reveal on scroll into view.
+   Cards are visible by default; only cards below the viewport get the
+   hidden starting state, so no-JS / no-IntersectionObserver / reduced
+   motion all leave them fully visible. */
+function setupHighlightReveal(){
+  var cards=document.querySelectorAll(".highlight-grid>.card");
+  if(!cards.length) return;
+  var reduced=window.matchMedia&&window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if(reduced||!("IntersectionObserver" in window)) return;
+  var io=new IntersectionObserver(function(entries){
+    entries.forEach(function(en){
+      if(en.isIntersecting){en.target.classList.add("revealed");io.unobserve(en.target);}
+    });
+  },{threshold:0.15,rootMargin:"0px 0px -40px 0px"});
+  cards.forEach(function(card,i){
+    card.style.transitionDelay=(i*0.12)+"s";
+    if(card.getBoundingClientRect().top<window.innerHeight){
+      card.classList.add("revealed");
+    }else{
+      card.classList.add("reveal-init");
+      io.observe(card);
+    }
+  });
+}
+
 function pageHome(){
   chrome("", 
   '<div class="hero" style="background-image:linear-gradient(rgba(20,0,10,.62),rgba(20,0,10,.55)),url('+(window.QRC_HERO||"")+')"><div class="motto">'+esc(SCHOOL.motto)+'</div>'+
@@ -77,7 +102,7 @@ function pageHome(){
   '<p>'+esc(SCHOOL.name)+', Eziowelle, is a Catholic secondary school located at '+esc(SCHOOL.place)+'.</p>'+
   '<p>Founded in '+SCHOOL.founded+' by the late Very Rev. Msgr. Francis Akukwe, the school offers junior and senior secondary education, forming students in knowledge, discipline and service. Our motto is <b>'+esc(SCHOOL.motto)+'</b>.</p>'+
   '<p><a class="btn" href="#/about">Read More About the School</a></p></div></div></section>'+
-  '<div class="grid">'+
+  '<div class="grid highlight-grid">'+
   '<div class="card"><span class="tag rose">Academics</span><h3>Junior and Senior Secondary</h3><p>Structured teaching from JSS to SS, preparing students for JSCE, WAEC and NECO examinations.</p><a href="#/academics">See academics</a></div>'+
   '<div class="card"><span class="tag">Character</span><h3>Discipline and Faith</h3><p>A Catholic learning environment at St Edward\u2019s, Eziowelle, where moral formation stands beside academic work.</p><a href="#/about">Our story</a></div>'+
   '<div class="card"><span class="tag rose">Community</span><h3>Always Shining</h3><p>Sports, cultural activities and service that build confidence and leadership in every student.</p><a href="#/gallery">View gallery</a></div>'+
@@ -85,6 +110,7 @@ function pageHome(){
   '<section class="block"><h2>Latest Announcements</h2><div id="home-news">'+emptyBox("Announcements will appear here once published by the school.")+'</div></section>'+
   '<section class="block"><h2>Upcoming Events</h2><div id="home-events">'+emptyBox("No upcoming events published yet.")+'</div></section>'+
   '<section class="block"><h2>School Life</h2>'+placeholderGallery(6)+'<p><a href="#/gallery">See the full gallery</a></p></section>');
+  setupHighlightReveal();
   loadPublicLists();
 }
 function pageAbout(){

@@ -382,3 +382,26 @@ header.site{position:sticky!important;top:0!important;z-index:70!important}
   header.site .navwrap nav#mainnav.main.open,
   header.site .navwrap nav#mainnav.main.open>a{animation:none!important}
 }
+
+/* Homepage highlight cards: alternating school maroon / white,
+   staggered fade-rise reveal on scroll (JS adds .reveal-init only
+   to cards below the viewport, so cards are never stuck invisible). */
+.highlight-grid>.card:nth-child(odd){
+  background:#7a1230;border-color:#7a1230;color:#fff;
+  box-shadow:0 10px 28px rgba(122,18,48,.28);
+}
+.highlight-grid>.card:nth-child(odd) h3{color:#fff}
+.highlight-grid>.card:nth-child(odd) p{color:rgba(255,255,255,.92)}
+.highlight-grid>.card:nth-child(odd) .tag,
+.highlight-grid>.card:nth-child(odd) .tag.rose{background:rgba(255,255,255,.18);color:#fff}
+.highlight-grid>.card:nth-child(odd) a{color:#f7ecd0;font-weight:600}
+.highlight-grid>.card:nth-child(odd) a:hover{color:#fff}
+.highlight-grid>.card:nth-child(even){background:#fff;color:inherit}
+.highlight-grid>.card.reveal-init{opacity:0;transform:translateY(24px) scale(.98)}
+.highlight-grid>.card.reveal-init.revealed{
+  opacity:1;transform:translateY(0) scale(1);
+  transition:opacity .6s ease,transform .6s ease;
+}
+@media (prefers-reduced-motion:reduce){
+  .highlight-grid>.card.reveal-init{opacity:1!important;transform:none!important;transition:none!important}
+}
