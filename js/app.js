@@ -4262,7 +4262,6 @@ function resultCodeSessionOptions(sel){
 function pageCodes(){
   var lastBatch=null; /* plain codes live in memory only, never stored */
   portalChrome("codes",'<h2 class="sans">Result-Checking Codes</h2>'+
-  '<div class="msg info">Super Admin only. Generate codes in bulk for a session and term, download them, and give one code to each student. The student enters their own admission number with the code. Each code works once only. Codes are stored hashed, so the plain codes are shown once at generation: download them immediately.</div>'+
   '<div class="card"><h3>Generate Codes</h3><div id="code-msg"></div><form id="code-form">'+
   '<div class="dash-filters">'+
   '<label>Session<select id="c-session">'+resultCodeSessionOptions("2026/2027")+'</select></label>'+
