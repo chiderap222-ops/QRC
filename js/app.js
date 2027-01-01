@@ -183,7 +183,7 @@ function loadPublicLists(){
 function pageResults(){
   chrome("results",
   '<div class="formcard"><h2 class="sans" style="margin-top:0">Check Result</h2>'+
-  '<p>Enter the admission number and the result-checking code issued by the school. Codes are issued only by the Super Admin.</p><div id="res-msg"></div>'+
+  '<p>Enter the admission number and the result-checking code issued by the school.</p><div id="res-msg"></div>'+
   '<form id="res-form"><label for="r-adm">Admission number</label><input id="r-adm" required autocomplete="off">'+
   '<label for="r-code">Result-checking code</label><input id="r-code" required autocomplete="off">'+
   '<p><button class="btn" type="submit" id="r-btn">View Result</button></p></form><div id="res-out"></div></div>');
