@@ -238,7 +238,12 @@ function pageLogin(){
   '<form id="li-form"><label for="li-email">Email</label><input id="li-email" type="email" required autocomplete="username">'+
   '<label for="li-pass">Password</label><input id="li-pass" type="password" required autocomplete="current-password">'+
   '<p><button class="btn" type="submit" id="li-btn">Sign In</button></p></form>'+
-  '<p class="sans"><a href="#" id="li-forgot">Forgot password?</a></p></div>');
+  '<p class="sans"><a href="#" id="li-forgot">Forgot password?</a></p>'+
+  '<hr><h3 class="sans">Create Account</h3><p>New here? Register with your email and a password. The school will assign your role after registration.</p>'+
+  '<form id="rg-form"><label for="rg-name">Full name</label><input id="rg-name" required autocomplete="name">'+
+  '<label for="rg-email">Email</label><input id="rg-email" type="email" required autocomplete="email">'+
+  '<label for="rg-pass">Password</label><input id="rg-pass" type="password" required minlength="6" autocomplete="new-password">'+
+  '<p><button class="btn" type="submit" id="rg-btn">Register</button></p></form></div>');
   document.getElementById("li-form").addEventListener("submit",function(e){
     e.preventDefault();
     var msg=document.getElementById("li-msg"),btn=document.getElementById("li-btn");
@@ -247,6 +252,17 @@ function pageLogin(){
       btn.disabled=false;
       if(r.error){msg.innerHTML='<div class="msg err">Sign in failed. Check your email and password.</div>';return;}
       loadSession().then(function(){go("portal");render();});
+    });
+  });
+  document.getElementById("rg-form").addEventListener("submit",function(e){
+    e.preventDefault();
+    var msg=document.getElementById("li-msg"),btn=document.getElementById("rg-btn");
+    btn.disabled=true;msg.innerHTML='<div class="msg info">Creating account...</div>';
+    sb.auth.signUp({email:val("rg-email"),password:document.getElementById("rg-pass").value,options:{data:{full_name:val("rg-name")}}}).then(function(r){
+      btn.disabled=false;
+      if(r.error){msg.innerHTML='<div class="msg err">'+esc(r.error.message||"Registration failed.")+'</div>';return;}
+      if(r.data&&r.data.session){msg.innerHTML='<div class="msg ok">Account created. Signing you in...</div>';loadSession().then(function(){go("portal");render();});}
+      else{msg.innerHTML='<div class="msg ok">Account created. Check your email to confirm, then sign in above.</div>';e.target.reset();}
     });
   });
   document.getElementById("li-forgot").addEventListener("click",function(e){
