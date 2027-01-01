@@ -350,3 +350,35 @@ footer.site a:hover{text-decoration:underline}
   }
 }
 header.site{position:sticky!important;top:0!important;z-index:70!important}
+
+/* Fun glass hamburger menu (trial, removable): wine-tinted glass panel,
+   staggered item entrance on open. Mobile only. */
+@keyframes qrcMenuIn{from{opacity:0;transform:translateY(-10px)}to{opacity:1;transform:translateY(0)}}
+@keyframes qrcMenuItemIn{from{opacity:0;transform:translateX(-14px)}to{opacity:1;transform:translateX(0)}}
+@media(max-width:820px){
+  header.site .navwrap nav#mainnav.main{
+    background:linear-gradient(rgba(122,18,48,.08),rgba(122,18,48,.08)),rgba(255,255,255,.72);
+    -webkit-backdrop-filter:blur(18px) saturate(1.4);
+    backdrop-filter:blur(18px) saturate(1.4);
+  }
+  header.site .navwrap nav#mainnav.main.open{animation:qrcMenuIn .32s ease both}
+  header.site .navwrap nav#mainnav.main.open>a{animation:qrcMenuItemIn .35s ease both}
+  header.site .navwrap nav#mainnav.main.open>a:nth-child(1){animation-delay:.03s}
+  header.site .navwrap nav#mainnav.main.open>a:nth-child(2){animation-delay:.07s}
+  header.site .navwrap nav#mainnav.main.open>a:nth-child(3){animation-delay:.11s}
+  header.site .navwrap nav#mainnav.main.open>a:nth-child(4){animation-delay:.15s}
+  header.site .navwrap nav#mainnav.main.open>a:nth-child(5){animation-delay:.19s}
+  header.site .navwrap nav#mainnav.main.open>a:nth-child(6){animation-delay:.23s}
+  header.site .navwrap nav#mainnav.main.open>a:nth-child(7){animation-delay:.27s}
+  header.site .navwrap nav#mainnav.main.open>a:nth-child(8){animation-delay:.31s}
+  header.site .navwrap nav#mainnav.main.open>a:nth-child(9){animation-delay:.35s}
+  header.site .navwrap nav#mainnav.main.open>a:nth-child(10){animation-delay:.39s}
+  header.site .navwrap nav#mainnav.main>a{color:#4a0e1c}
+  header.site .navwrap nav#mainnav.main>a.nav-portal{
+    background:#7a1230!important;color:#fff!important;opacity:1!important;
+  }
+}
+@media (prefers-reduced-motion:reduce){
+  header.site .navwrap nav#mainnav.main.open,
+  header.site .navwrap nav#mainnav.main.open>a{animation:none!important}
+}
