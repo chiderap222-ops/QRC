@@ -1024,17 +1024,47 @@ function pageResults(){
     var msg=document.getElementById("res-msg"), out=document.getElementById("res-out"), btn=document.getElementById("r-btn");
     if(!configured){msg.innerHTML='<div class="msg info">Result checking is not switched on yet. Please contact the school office.</div>';return;}
     btn.disabled=true; msg.innerHTML='<div class="msg info">Checking, please wait...</div>'; out.innerHTML="";
-    sb.rpc("redeem_result_code",{p_admission_number:val("r-adm"),p_code:val("r-code"),
-      p_session_name:val("r-session"),p_term_name:val("r-term")}).then(function(r){
+    /* Normalise exactly as the database does (migration 015):
+       case and spaces in admission number / code do not matter. */
+    var admIn=val("r-adm").toUpperCase().replace(/\s+/g,"");
+    var codeIn=val("r-code").toUpperCase().replace(/\s+/g,"");
+    var sessIn=val("r-session").replace(/\s+/g,"").replace("-","/");
+    var termIn=val("r-term");
+    sb.rpc("redeem_result_code",{p_admission_number:admIn,p_code:codeIn,
+      p_session_name:sessIn,p_term_name:termIn}).then(function(r){
       /* Migration 009 not run yet: old two-argument function. */
       if(r.error&&/function|schema cache|Could not find/i.test(r.error.message||"")){
-        return sb.rpc("redeem_result_code",{p_admission_number:val("r-adm"),p_code:val("r-code")});
+        return sb.rpc("redeem_result_code",{p_admission_number:admIn,p_code:codeIn});
       }
       return r;
     }).then(function(r){
       btn.disabled=false;
       if(r.error||!r.data||!r.data.ok){
-        msg.innerHTML='<div class="msg err">We could not verify that code for that admission number. Check both and try again, or contact the school office.</div>';return;
+        var reason=(r.data&&r.data.reason)||"";
+        var text;
+        if(reason==="result_not_published"){
+          text='<b>Your code is valid and has NOT been used.</b> '+
+            'No published result was found for that admission number in '+
+            esc(sessIn)+' '+esc(termIn)+' yet. The teacher may have submitted '+
+            'the scores, but Admin must still publish them under Results. '+
+            'After publishing, try again with this same code.';
+        }else if(reason==="code_used"){
+          text='This code has already been used. Each code works once only. '+
+            'Collect a new code from the school office.';
+        }else if(reason==="code_revoked"){
+          text='This code has been cancelled by the school. '+
+            'Collect a new code from the school office.';
+        }else if(reason==="code_expired"){
+          text='This code has expired. Collect a new code from the school office.';
+        }else{
+          text='We could not verify that code. Please check: '+
+            '(1) admission number exactly as assigned by the school, '+
+            '(2) session and term are the same ones the code was generated for, '+
+            '(3) code copied correctly, for example QRC-XXXXXX-XXXXXX. '+
+            'If all are correct, the result may not be published yet: '+
+            'contact the school office.';
+        }
+        msg.innerHTML='<div class="msg err">'+text+'</div>';return;
       }
       msg.innerHTML='<div class="msg ok">Result verified.</div>';
       out.innerHTML=renderReport(r.data);
