@@ -32,6 +32,55 @@ function primaryRole(){
   return null;
 }
 
+/* ---------- pagination: highest 8 in any listing ----------
+   Every listing page (students, teachers, users, subjects,
+   activities, payments, announcements, events and the rest) shows
+   at most PAGE_SIZE items; the remainder sit behind Previous/Next.
+   pagerSlice(key, items) returns the current page's items,
+   pagerHtml(key, total) the controls (nothing when one page), and
+   pagerBind(root, key, render) wires the buttons to re-render.
+   Call pagerReset(key) whenever a search/filter changes so the
+   user lands back on page 1. Homepage carousels are exempt. */
+var PAGE_SIZE=8;
+var pagerPages={};
+function pagerPage(key,total){
+  var pages=Math.max(1,Math.ceil((total||0)/PAGE_SIZE));
+  var page=pagerPages[key]||1;
+  if(page>pages) page=pages;
+  if(page<1) page=1;
+  pagerPages[key]=page;
+  return page;
+}
+function pagerSlice(key,items){
+  items=items||[];
+  var page=pagerPage(key,items.length);
+  return items.slice((page-1)*PAGE_SIZE,page*PAGE_SIZE);
+}
+function pagerHtml(key,total){
+  total=total||0;
+  if(total<=PAGE_SIZE) return "";
+  var pages=Math.ceil(total/PAGE_SIZE), page=pagerPage(key,total);
+  return '<nav class="pager" aria-label="Pagination">'+
+    '<button type="button" class="btn small alt pager-btn" data-pager="'+esc(key)+
+      '" data-pager-page="'+(page-1)+'"'+(page<=1?" disabled":"")+'>&#8249; Previous</button>'+
+    '<span class="pager-info" aria-live="polite">Page '+page+' of '+pages+
+      ' <span class="pager-total">('+total+' items)</span></span>'+
+    '<button type="button" class="btn small alt pager-btn" data-pager="'+esc(key)+
+      '" data-pager-page="'+(page+1)+'"'+(page>=pages?" disabled":"")+'>Next &#8250;</button></nav>';
+}
+function pagerReset(key){pagerPages[key]=1;}
+function pagerBind(root,key,render){
+  if(!root) return;
+  Array.prototype.forEach.call(
+    root.querySelectorAll('[data-pager="'+key+'"]'),function(b){
+      b.addEventListener("click",function(){
+        if(b.disabled) return;
+        pagerPages[key]=parseInt(b.getAttribute("data-pager-page"),10)||1;
+        render();
+      });
+    });
+}
+
 
 /* ---------- silent image compression ----------
    Every user-uploaded picture (admission passport, profile picture
@@ -705,17 +754,33 @@ function pageEvents(){
   loadPublicLists();
 }
 function pageGallery(){
-  chrome("gallery",'<section class="block"><h2>Gallery</h2><p>Photos from school life, from the school Facebook page.</p><div id="gallery-list">'+placeholderGallery(12)+'</div></section>');
-  setupGallery();
+  chrome("gallery",'<section class="block"><h2>Gallery</h2><p>Photos from school life, from the school Facebook page.</p><div id="gallery-list"></div></section>');
+  pagerReset("gallery");
+  var dbRows=null;
+  function renderGallery(){
+    var box=document.getElementById("gallery-list"); if(!box) return;
+    if(dbRows&&dbRows.length){
+      var start=(pagerPage("gallery",dbRows.length)-1)*PAGE_SIZE;
+      box.innerHTML='<div class="gallery">'+pagerSlice("gallery",dbRows).map(function(g,i){
+        return '<figure class="gallery-item" tabindex="0" role="button" data-gallery-source="db" data-gallery-index="'+(start+i)+'" aria-label="View photo: '+esc(g.caption||"School photo")+'" style="margin:0"><img src="'+esc(g.image_url)+'" alt="'+esc(g.caption||"School photo")+'" loading="lazy" style="border-radius:14px;aspect-ratio:4/3;object-fit:cover;width:100%"><figcaption class="sans" style="font-size:.88rem">'+esc(g.caption||"")+'</figcaption></figure>';
+      }).join("")+"</div>"+pagerHtml("gallery",dbRows.length);
+    }else{
+      var items=(window.QRC_GALLERY||[]).slice(0,12);
+      var start2=(pagerPage("gallery",items.length)-1)*PAGE_SIZE;
+      box.innerHTML='<div class="gallery">'+pagerSlice("gallery",items).map(function(g,i){
+        return '<figure class="ph gallery-item" tabindex="0" role="button" data-gallery-source="placeholder" data-gallery-index="'+(start2+i)+'" aria-label="View photo: '+esc(g.caption)+'"><img src="'+g.src+'" alt="'+esc(g.caption)+'" loading="lazy"><figcaption>'+esc(g.caption)+'</figcaption></figure>';
+      }).join("")+"</div>"+pagerHtml("gallery",items.length);
+    }
+    setupGallery();
+    pagerBind(box,"gallery",renderGallery);
+  }
+  renderGallery();
   if(configured){
-    sb.from("gallery_items").select("image_url,caption,category").eq("is_public",true).order("created_at",{ascending:false}).limit(60)
+    sb.from("gallery_items").select("image_url,caption,category").eq("is_public",true).order("created_at",{ascending:false}).limit(200)
     .then(function(r){
       if(r.data&&r.data.length){
         galleryDbItems=r.data.map(function(g){return {src:g.image_url,caption:g.caption||""};});
-        document.getElementById("gallery-list").innerHTML='<div class="gallery">'+r.data.map(function(g,i){
-          return '<figure class="gallery-item" tabindex="0" role="button" data-gallery-source="db" data-gallery-index="'+i+'" aria-label="View photo: '+esc(g.caption||"School photo")+'" style="margin:0"><img src="'+esc(g.image_url)+'" alt="'+esc(g.caption||"School photo")+'" loading="lazy" style="border-radius:14px;aspect-ratio:4/3;object-fit:cover;width:100%"><figcaption class="sans" style="font-size:.88rem">'+esc(g.caption||"")+'</figcaption></figure>';
-        }).join("")+"</div>";
-        setupGallery();
+        dbRows=r.data; pagerReset("gallery"); renderGallery();
       }
     });
   }
@@ -970,30 +1035,44 @@ function loadPublicLists(){
   if(!configured) return;
   function showPublicNews(rows){
     if(!rows||!rows.length) return false;
-    var grid='<div class="grid">'+rows.map(function(n){
-      return '<article class="card"><span class="tag rose">'+esc(n.category||"Announcement")+'</span><h3>'+esc(n.title)+'</h3><p>'+esc((n.body||"").slice(0,220))+'</p><small>'+esc((n.published_at||n.created_at||"").slice(0,10))+'</small></article>';
-    }).join("")+"</div>";
     var home=document.getElementById("home-news");
     if(home){home.innerHTML=homeAnnouncementsHtml(rows);setupAnnCarouselPause(home);}
     var list=document.getElementById("news-list");
-    if(list) list.innerHTML=grid;
+    if(list){
+      pagerReset("public-news");
+      var renderNews=function(){
+        list.innerHTML='<div class="grid">'+pagerSlice("public-news",rows).map(function(n){
+          return '<article class="card"><span class="tag rose">'+esc(n.category||"Announcement")+'</span><h3>'+esc(n.title)+'</h3><p>'+esc((n.body||"").slice(0,220))+'</p><small>'+esc((n.published_at||n.created_at||"").slice(0,10))+'</small></article>';
+        }).join("")+"</div>"+pagerHtml("public-news",rows.length);
+        pagerBind(list,"public-news",renderNews);
+      };
+      renderNews();
+    }
     return true;
   }
-  sb.from("announcements").select("title,body,created_at").eq("status","published").eq("audience","all").order("created_at",{ascending:false}).limit(10)
+  sb.from("announcements").select("title,body,created_at").eq("status","published").eq("audience","all").order("created_at",{ascending:false}).limit(200)
   .then(function(r){
     if(showPublicNews(r.data)) return;
-    sb.from("news_posts").select("title,body,category,published_at").eq("status","published").order("published_at",{ascending:false}).limit(10)
+    sb.from("news_posts").select("title,body,category,published_at").eq("status","published").order("published_at",{ascending:false}).limit(200)
     .then(function(r2){ showPublicNews(r2.data); });
   });
-  sb.from("events").select("title,description,starts_at,venue").eq("is_public",true).gte("starts_at",new Date().toISOString()).order("starts_at").limit(10)
+  sb.from("events").select("title,description,starts_at,venue").eq("is_public",true).gte("starts_at",new Date().toISOString()).order("starts_at").limit(200)
   .then(function(r){
     if(!r.data||!r.data.length) return;
-    var grid='<div class="grid">'+r.data.map(function(ev){
-      return '<article class="card"><span class="tag">'+esc((ev.starts_at||"").slice(0,10))+'</span><h3>'+esc(ev.title)+'</h3><p>'+esc(ev.description||"")+'</p><small>'+esc(ev.venue||"")+'</small></article>';
-    }).join("")+"</div>";
+    var rows=r.data;
     var home=document.getElementById("home-events");
-    if(home){home.innerHTML=homeEventsHtml(r.data);setupEventsCarousel(home);}
-    ["events-list","acad-events"].forEach(function(id){var el=document.getElementById(id);if(el)el.innerHTML=grid;});
+    if(home){home.innerHTML=homeEventsHtml(rows);setupEventsCarousel(home);}
+    ["events-list","acad-events"].forEach(function(id){
+      var el=document.getElementById(id); if(!el) return;
+      var key="public-"+id; pagerReset(key);
+      var renderEvents=function(){
+        el.innerHTML='<div class="grid">'+pagerSlice(key,rows).map(function(ev){
+          return '<article class="card"><span class="tag">'+esc((ev.starts_at||"").slice(0,10))+'</span><h3>'+esc(ev.title)+'</h3><p>'+esc(ev.description||"")+'</p><small>'+esc(ev.venue||"")+'</small></article>';
+        }).join("")+"</div>"+pagerHtml(key,rows.length);
+        pagerBind(el,key,renderEvents);
+      };
+      renderEvents();
+    });
   });
 }
 
@@ -1582,7 +1661,8 @@ function pageAdminStudents(){
     '<div id="student-registrations" style="margin-top:1rem">'+emptyBox("Loading...")+'</div></div>'+
     '<div class="card"><h3>Official Student Records</h3><div id="official-students">'+emptyBox("Loading...")+'</div></div>');
 
-  var registrations=[];
+  var registrations=[], official=[];
+  pagerReset("student-registrations"); pagerReset("official-students");
   var box=document.getElementById("student-registrations");
   var msg=document.getElementById("students-msg");
 
@@ -1597,7 +1677,7 @@ function pageAdminStudents(){
     if(!registrations.length){box.innerHTML=emptyBox("No student registrations yet.");return;}
     if(!rows.length){box.innerHTML=emptyBox("No registrations match that search.");return;}
     box.innerHTML='<div class="tablewrap"><table><thead><tr><th>Student</th><th>Class</th><th>Admission number</th><th>Guardian</th><th>Assign number</th></tr></thead><tbody>'+
-      rows.map(function(r){
+      pagerSlice("student-registrations",rows).map(function(r){
         var pending=!r.admission_number;
         return '<tr><td><b>'+esc(r.full_name||"")+'</b></td><td>'+esc(r.current_class||"")+'</td>'+
           '<td>'+(pending?'<span class="tag rose">Pending</span>':'<b>'+esc(r.admission_number)+'</b>')+'</td>'+
@@ -1606,9 +1686,12 @@ function pageAdminStudents(){
             ? '<span class="assign-row"><input id="assign-'+esc(r.user_id)+'" maxlength="40" placeholder="Manual number (optional)" aria-label="Manual admission number for '+esc(r.full_name||"student")+'">'+
               '<button type="button" class="btn small" data-assign="'+esc(r.user_id)+'">Assign</button></span>'
             : '<span class="sans">Assigned</span>')+'</td></tr>';
-      }).join("")+'</tbody></table></div>';
+      }).join("")+'</tbody></table></div>'+pagerHtml("student-registrations",rows.length);
+    pagerBind(box,"student-registrations",renderRegistrations);
   }
-  document.getElementById("students-search").addEventListener("input",renderRegistrations);
+  document.getElementById("students-search").addEventListener("input",function(){
+    pagerReset("student-registrations"); renderRegistrations();
+  });
   box.addEventListener("click",function(e){
     var btn=e.target.closest?e.target.closest("[data-assign]"):null;
     if(!btn) return;
@@ -1639,7 +1722,7 @@ function pageAdminStudents(){
     var cols="user_id,full_name,current_class,admission_number,guardian_name,guardian_phone,created_at"+
       (withStatus?",admission_number_status":"");
     return sb.from("student_details").select(cols)
-      .order("created_at",{ascending:false}).limit(200).then(function(r){
+      .order("created_at",{ascending:false}).limit(1000).then(function(r){
         if(r.error&&withStatus) return loadRegistrations(false);
         if(r.error){box.innerHTML=emptyBox("Student registrations could not be loaded.");return;}
         registrations=r.data||[];
@@ -1648,14 +1731,19 @@ function pageAdminStudents(){
   }
   loadRegistrations(true);
 
+  function renderOfficial(){
+    var el=document.getElementById("official-students"); if(!el) return;
+    if(!official.length){el.innerHTML=emptyBox("No official student records yet.");return;}
+    el.innerHTML='<div class="tablewrap"><table><thead><tr><th>Admission number</th><th>Student</th><th>Gender</th><th>Date of birth</th><th>Status</th></tr></thead><tbody>'+
+      pagerSlice("official-students",official).map(function(row){
+        return '<tr><td><b>'+esc(row.admission_number)+'</b></td><td>'+esc(row.full_name)+'</td><td>'+esc(row.gender||"")+'</td><td>'+esc(row.date_of_birth||"")+'</td><td>'+esc(row.status||"")+'</td></tr>';
+      }).join("")+'</tbody></table></div>'+pagerHtml("official-students",official.length);
+    pagerBind(el,"official-students",renderOfficial);
+  }
   sb.from("students").select("admission_number,full_name,gender,date_of_birth,status")
-    .order("full_name").limit(100).then(function(r){
-      var el=document.getElementById("official-students"); if(!el) return;
-      if(r.error||!r.data||!r.data.length){el.innerHTML=emptyBox("No official student records yet.");return;}
-      el.innerHTML='<div class="tablewrap"><table><thead><tr><th>Admission number</th><th>Student</th><th>Gender</th><th>Date of birth</th><th>Status</th></tr></thead><tbody>'+
-        r.data.map(function(row){
-          return '<tr><td><b>'+esc(row.admission_number)+'</b></td><td>'+esc(row.full_name)+'</td><td>'+esc(row.gender||"")+'</td><td>'+esc(row.date_of_birth||"")+'</td><td>'+esc(row.status||"")+'</td></tr>';
-        }).join("")+'</tbody></table></div>';
+    .order("full_name").limit(1000).then(function(r){
+      if(r.error){official=[];renderOfficial();return;}
+      official=r.data||[]; renderOfficial();
     });
 }
 
@@ -1848,6 +1936,7 @@ function pageMyResults(section){
     '<label>Term<select id="res-term"><option value="">All terms</option>'+termOptions("")+'</select></label></div>'+
     '<div id="my-results-list">'+emptyBox("Loading...")+"</div>");
   var rows=[];
+  pagerReset("my-results");
   function renderList(){
     var box=document.getElementById("my-results-list"); if(!box) return;
     var sess=val("res-session"), term=val("res-term");
@@ -1858,7 +1947,7 @@ function pageMyResults(section){
       return;
     }
     if(!shown.length){box.innerHTML=emptyBox("No saved result for that session and term.");return;}
-    box.innerHTML=shown.map(function(r){
+    box.innerHTML=pagerSlice("my-results",shown).map(function(r){
       var i=rows.indexOf(r);
       var snap=r.result_snapshot||{};
       var subs=snap.subjects||[];
@@ -1871,7 +1960,8 @@ function pageMyResults(section){
         (snap.overall_position?' &middot; Overall Position '+
           esc(positionLabel(snap.overall_position,snap.class_size)):"")+'</p>'+
         '<p class="noprint"><button type="button" class="btn" data-open-result="'+i+'">View / Download Result Sheet</button></p></div>';
-    }).join("");
+    }).join("")+pagerHtml("my-results",shown.length);
+    pagerBind(box,"my-results",renderList);
     Array.prototype.forEach.call(box.querySelectorAll("[data-open-result]"),function(b){
       b.addEventListener("click",function(){
         openResultSheet(
@@ -1880,8 +1970,8 @@ function pageMyResults(section){
       });
     });
   }
-  document.getElementById("res-session").addEventListener("change",renderList);
-  document.getElementById("res-term").addEventListener("change",renderList);
+  document.getElementById("res-session").addEventListener("change",function(){pagerReset("my-results");renderList();});
+  document.getElementById("res-term").addEventListener("change",function(){pagerReset("my-results");renderList();});
   sb.from("student_result_access").select("*").eq("user_id",state.user.id)
     .order("accessed_at",{ascending:false}).then(function(r){
       if(r.error){
@@ -1896,6 +1986,7 @@ function pageMyResults(section){
 /* ----- Attendance summary ----- */
 function pageMyAttendance(section){
   portalChrome(section,'<h2 class="sans">Attendance</h2><div id="att-box">'+emptyBox("Loading...")+"</div>");
+  pagerReset("attendance-records");
   function show(records,name){
     var box=document.getElementById("att-box"); if(!box) return;
     if(!records||!records.length){
@@ -1908,9 +1999,10 @@ function pageMyAttendance(section){
     box.innerHTML=(name?'<p class="sans"><b>'+esc(name)+"</b></p>":"")+
       statCards([["Days present","att-p"],["Days absent","att-a"],["Late","att-l"],["Attendance","att-pct"]])+
       '<div class="tablewrap"><table><thead><tr><th>Date</th><th>Status</th><th>Note</th></tr></thead><tbody>'+
-      records.slice(0,60).map(function(r){
+      pagerSlice("attendance-records",records).map(function(r){
         return "<tr><td>"+esc(r.on_date)+"</td><td>"+esc(r.status)+"</td><td>"+esc(r.note||"")+"</td></tr>";
-      }).join("")+"</tbody></table></div>";
+      }).join("")+"</tbody></table></div>"+pagerHtml("attendance-records",records.length);
+    pagerBind(box,"attendance-records",function(){show(records,name);});
     document.getElementById("stat-att-p").textContent=counts.present;
     document.getElementById("stat-att-a").textContent=counts.absent;
     document.getElementById("stat-att-l").textContent=counts.late;
@@ -2028,6 +2120,7 @@ function pageFees(){
     '<h3 class="sans">Payment History</h3><div id="fee-history">'+emptyBox("Loading...")+"</div>";
     setupCopyAccount();
     var feeItems=[], payments=[];
+    pagerReset("fee-items"); pagerReset("fee-history");
     function currentFees(){
       var s=val("fee-session"), t=val("fee-term");
       return feeItems.filter(function(f){
@@ -2043,15 +2136,19 @@ function pageFees(){
       var opts=fees.map(function(f){
         return '<option value="'+esc(f.id)+'" data-amount="'+esc(f.amount)+'" data-name="'+esc(f.name)+'">'+
           esc(f.name)+" \u2014 "+money(f.amount)+"</option>";}).join("");
+      var prevOnline=document.getElementById("online-fee").value;
+      var prevCategory=document.getElementById("rc-category").value;
       document.getElementById("online-fee").innerHTML=opts||'<option value="">No fees set for this term yet</option>';
+      if(prevOnline) document.getElementById("online-fee").value=prevOnline;
       document.getElementById("rc-category").innerHTML=
         (fees.map(function(f){return '<option>'+esc(f.name)+"</option>";}).join("")+
         '<option>School Fees</option><option>Other Payment</option>');
+      if(prevCategory) document.getElementById("rc-category").value=prevCategory;
       document.getElementById("fee-summary").innerHTML=
         (fees.length
           ? '<div class="tablewrap"><table><thead><tr><th>Fee</th><th>Class</th><th>Amount</th></tr></thead><tbody>'+
-            fees.map(function(f){return "<tr><td>"+esc(f.name)+"</td><td>"+esc(f.class_name||"All classes")+"</td><td>"+money(f.amount)+"</td></tr>";}).join("")+
-            "</tbody></table></div>"
+            pagerSlice("fee-items",fees).map(function(f){return "<tr><td>"+esc(f.name)+"</td><td>"+esc(f.class_name||"All classes")+"</td><td>"+money(f.amount)+"</td></tr>";}).join("")+
+            "</tbody></table></div>"+pagerHtml("fee-items",fees.length)
           : emptyBox("No fees have been set for "+s+" "+t+" yet. The school office will publish them here."))+
         statCards([["Total due","fee-due"],["Paid / approved","fee-paid"],["Balance","fee-bal"]]);
       document.getElementById("stat-fee-due").textContent=money(due);
@@ -2060,13 +2157,15 @@ function pageFees(){
       var hist=document.getElementById("fee-history");
       hist.innerHTML=payments.length
         ? '<div class="tablewrap"><table><thead><tr><th>Date</th><th>Category</th><th>Amount</th><th>Method</th><th>Reference</th><th>Status</th><th>Receipt</th></tr></thead><tbody>'+
-          payments.map(function(p){
+          pagerSlice("fee-history",payments).map(function(p){
             return "<tr><td>"+esc(p.paid_on||(p.created_at||"").slice(0,10))+"</td><td>"+esc(p.category)+
             "</td><td>"+money(p.amount)+"</td><td>"+esc(p.method)+"</td><td>"+esc(p.reference||"")+
             '</td><td><span class="tag'+(p.status==="approved"||p.status==="paid"?"":' rose')+'">'+esc(p.status)+"</span></td>"+
             "<td>"+(p.receipt_path?'<button type="button" class="btn small alt" data-receipt="'+esc(p.receipt_path)+'">View</button>':"")+"</td></tr>";
-          }).join("")+"</tbody></table></div>"
+          }).join("")+"</tbody></table></div>"+pagerHtml("fee-history",payments.length)
         : emptyBox("No payments submitted yet.");
+      pagerBind(document.getElementById("fee-summary"),"fee-items",renderFees);
+      pagerBind(hist,"fee-history",renderFees);
       Array.prototype.forEach.call(hist.querySelectorAll("[data-receipt]"),function(b){
         b.addEventListener("click",function(){openPrivateFile(b.getAttribute("data-receipt"));});
       });
@@ -2076,7 +2175,7 @@ function pageFees(){
         sb.from("fee_items").select("*").eq("is_active",true).order("created_at"),
         sb.from("fee_payments").select("*")
           .or("student_user_id.eq."+state.user.id+",payer_id.eq."+state.user.id)
-          .order("created_at",{ascending:false}).limit(100)
+          .order("created_at",{ascending:false}).limit(1000)
       ]).then(function(r){
         if(r[0].error&&setupMissing(r[0].error)){
           document.getElementById("fee-summary").innerHTML=setupNote(); return;
@@ -2084,8 +2183,8 @@ function pageFees(){
         feeItems=r[0].data||[]; payments=r[1].data||[]; renderFees();
       });
     }
-    document.getElementById("fee-session").addEventListener("change",renderFees);
-    document.getElementById("fee-term").addEventListener("change",renderFees);
+    document.getElementById("fee-session").addEventListener("change",function(){pagerReset("fee-items");pagerReset("fee-history");renderFees();});
+    document.getElementById("fee-term").addEventListener("change",function(){pagerReset("fee-items");pagerReset("fee-history");renderFees();});
     document.getElementById("receipt-form").addEventListener("submit",function(e){
       e.preventDefault();
       var btn=document.getElementById("rc-btn"); btn.disabled=true;
@@ -2208,9 +2307,11 @@ function pageSubjectsRegistered(){
   var d=null;
   try{ d=JSON.parse(sessionStorage.getItem("qrc_last_subject_registration")||"null"); }catch(e){ d=null; }
   var subjects=(d&&Array.isArray(d.subjects))?d.subjects:[];
+  pagerReset("subjects-registered-list");
   function row(label,value){
     return value?'<div class="receipt-success-row"><span>'+esc(label)+'</span><b>'+esc(value)+'</b></div>':"";
   }
+  function renderPage(){
   var details="";
   if(d){
     details='<div class="receipt-success-details">'+
@@ -2220,9 +2321,9 @@ function pageSubjectsRegistered(){
       '</div>'+
       (subjects.length
         ? '<h3 class="sans subject-success-heading">Registered Subjects</h3>'+
-          '<ul class="subject-success-list">'+subjects.map(function(name){
+          '<ul class="subject-success-list">'+pagerSlice("subjects-registered-list",subjects).map(function(name){
             return '<li><span class="subject-success-check" aria-hidden="true">&#10003;</span>'+esc(name)+'</li>';
-          }).join("")+'</ul>'
+          }).join("")+'</ul>'+pagerHtml("subjects-registered-list",subjects.length)
         : '<p class="receipt-success-text">No subjects are currently selected for this term. '+
           'Go back to Subject Registration to choose subjects.</p>');
   }else{
@@ -2242,6 +2343,9 @@ function pageSubjectsRegistered(){
     '<a class="btn" href="#/portal/subject-registration">Back to Subject Registration</a>'+
     '<a class="btn alt" href="#/portal/dashboard">Go to Dashboard</a>'+
     '</div></section></div>');
+  pagerBind(document,"subjects-registered-list",renderPage);
+  }
+  renderPage();
 }
 
 function pagePaymentsAdmin(){
@@ -2257,33 +2361,32 @@ function pagePaymentsAdmin(){
     '<label>Term<select id="fi-term">'+termOptions("First Term")+'</select></label>'+
     '</div><p><button class="btn">Add Fee</button></p></form><div id="fee-items-list"></div></div>'+
     '<h3 class="sans">Submitted Payments</h3><div id="payments-list">'+emptyBox("Loading...")+"</div>");
-  function load(){
-    sb.from("fee_items").select("*").order("created_at",{ascending:false}).then(function(r){
+  var feeItemRows=[], paymentRows=[];
+  pagerReset("admin-fee-items"); pagerReset("admin-payments");
+  function renderFeeItems(){
       var el=document.getElementById("fee-items-list"); if(!el) return;
-      if(r.error){el.innerHTML=setupMissing(r.error)?setupNote():emptyBox("Fees could not be loaded.");return;}
-      el.innerHTML=(r.data&&r.data.length)
+      el.innerHTML=feeItemRows.length
         ? '<div class="tablewrap"><table><thead><tr><th>Fee</th><th>Class</th><th>Session / Term</th><th>Amount</th><th>Active</th><th></th></tr></thead><tbody>'+
-          r.data.map(function(f){
+          pagerSlice("admin-fee-items",feeItemRows).map(function(f){
             return "<tr><td>"+esc(f.name)+"</td><td>"+esc(f.class_name||"All")+"</td><td>"+
             esc(f.session_name+" / "+f.term_name)+"</td><td>"+money(f.amount)+"</td><td>"+
             (f.is_active?"Yes":"No")+'</td><td><button type="button" class="btn small alt" data-fee-toggle="'+esc(f.id)+'" data-active="'+(f.is_active?"1":"")+'">'+
             (f.is_active?"Hide":"Show")+"</button></td></tr>";
-          }).join("")+"</tbody></table></div>"
+          }).join("")+"</tbody></table></div>"+pagerHtml("admin-fee-items",feeItemRows.length)
         : emptyBox("No fees set yet.");
+      pagerBind(el,"admin-fee-items",renderFeeItems);
       Array.prototype.forEach.call(el.querySelectorAll("[data-fee-toggle]"),function(b){
         b.addEventListener("click",function(){
           sb.from("fee_items").update({is_active:!b.getAttribute("data-active")})
             .eq("id",b.getAttribute("data-fee-toggle")).then(load);
         });
       });
-    });
-    sb.from("fee_payments").select("*").order("created_at",{ascending:false}).limit(200)
-    .then(function(r){
+  }
+  function renderPayments(){
       var el=document.getElementById("payments-list"); if(!el) return;
-      if(r.error){el.innerHTML=setupMissing(r.error)?setupNote():emptyBox("Payments could not be loaded.");return;}
-      if(!r.data||!r.data.length){el.innerHTML=emptyBox("No payments submitted yet.");return;}
+      if(!paymentRows.length){el.innerHTML=emptyBox("No payments submitted yet.");return;}
       el.innerHTML='<div class="tablewrap"><table><thead><tr><th>Date</th><th>Category</th><th>Amount</th><th>Session / Term</th><th>Method</th><th>Reference</th><th>Status</th><th>Receipt</th><th>Review</th></tr></thead><tbody>'+
-        r.data.map(function(p){
+        pagerSlice("admin-payments",paymentRows).map(function(p){
           return "<tr><td>"+esc(p.paid_on||(p.created_at||"").slice(0,10))+"</td><td>"+esc(p.category)+
           (p.note?"<br><small>"+esc(p.note)+"</small>":"")+"</td><td>"+money(p.amount)+"</td><td>"+
           esc(p.session_name+" / "+p.term_name)+"</td><td>"+esc(p.method)+"</td><td>"+esc(p.reference||"")+
@@ -2293,7 +2396,8 @@ function pagePaymentsAdmin(){
             ? '<button type="button" class="btn small" data-approve="'+esc(p.id)+'">Approve</button> '+
               '<button type="button" class="btn small alt" data-reject="'+esc(p.id)+'">Reject</button>'
             : "")+"</td></tr>";
-        }).join("")+"</tbody></table></div>";
+        }).join("")+"</tbody></table></div>"+pagerHtml("admin-payments",paymentRows.length);
+      pagerBind(el,"admin-payments",renderPayments);
       Array.prototype.forEach.call(el.querySelectorAll("[data-receipt]"),function(b){
         b.addEventListener("click",function(){openPrivateFile(b.getAttribute("data-receipt"));});
       });
@@ -2308,6 +2412,18 @@ function pagePaymentsAdmin(){
           });
         });
       });
+  }
+  function load(){
+    sb.from("fee_items").select("*").order("created_at",{ascending:false}).limit(1000).then(function(r){
+      var el=document.getElementById("fee-items-list"); if(!el) return;
+      if(r.error){el.innerHTML=setupMissing(r.error)?setupNote():emptyBox("Fees could not be loaded.");return;}
+      feeItemRows=r.data||[]; renderFeeItems();
+    });
+    sb.from("fee_payments").select("*").order("created_at",{ascending:false}).limit(1000)
+    .then(function(r){
+      var el=document.getElementById("payments-list"); if(!el) return;
+      if(r.error){el.innerHTML=setupMissing(r.error)?setupNote():emptyBox("Payments could not be loaded.");return;}
+      paymentRows=r.data||[]; renderPayments();
     });
   }
   document.getElementById("fee-item-form").addEventListener("submit",function(e){
@@ -2348,13 +2464,14 @@ function pageResources(){
     '<label>Type<select id="lr-f-type"><option value="">All types</option><option>Notes</option><option>Past Questions</option><option>Video</option><option>Audio</option><option>Document</option><option>Link</option><option>Other</option></select></label></div>'+
     '<div id="resources-list">'+emptyBox("Loading...")+"</div>");
   var rows=[];
+  pagerReset("resources");
   function renderList(){
     var box=document.getElementById("resources-list"); if(!box) return;
     var subj=val("lr-f-subject"), type=val("lr-f-type");
     var shown=rows.filter(function(r){
       return (!subj||r.subject_name===subj)&&(!type||r.resource_type===type);});
     if(!shown.length){box.innerHTML=emptyBox("No learning resources here yet.");return;}
-    box.innerHTML='<div class="grid">'+shown.map(function(r){
+    box.innerHTML='<div class="grid">'+pagerSlice("resources",shown).map(function(r){
       return '<article class="card"><span class="tag rose">'+esc(r.resource_type)+'</span> '+
       (r.subject_name?'<span class="tag">'+esc(r.subject_name)+"</span>":"")+
       "<h3>"+esc(r.title)+"</h3><p>"+esc(r.description||"")+"</p>"+
@@ -2362,13 +2479,14 @@ function pageResources(){
       (r.file_path?'<button type="button" class="btn small" data-download="'+esc(r.file_path)+'">Download</button>':"")+
       (r.external_url?' <a class="btn small alt" target="_blank" rel="noopener" href="'+esc(r.external_url)+'">Open Link</a>':"")+
       "</article>";
-    }).join("")+"</div>";
+    }).join("")+"</div>"+pagerHtml("resources",shown.length);
+    pagerBind(box,"resources",renderList);
     Array.prototype.forEach.call(box.querySelectorAll("[data-download]"),function(b){
       b.addEventListener("click",function(){openPrivateFile(b.getAttribute("data-download"));});
     });
   }
   function load(){
-    sb.from("learning_resources").select("*").order("created_at",{ascending:false}).limit(200)
+    sb.from("learning_resources").select("*").order("created_at",{ascending:false}).limit(1000)
     .then(function(r){
       if(r.error){
         document.getElementById("resources-list").innerHTML=
@@ -2378,8 +2496,8 @@ function pageResources(){
       rows=r.data||[]; renderList();
     });
   }
-  document.getElementById("lr-f-subject").addEventListener("change",renderList);
-  document.getElementById("lr-f-type").addEventListener("change",renderList);
+  document.getElementById("lr-f-subject").addEventListener("change",function(){pagerReset("resources");renderList();});
+  document.getElementById("lr-f-type").addEventListener("change",function(){pagerReset("resources");renderList();});
   if(canUpload){
     document.getElementById("resource-form").addEventListener("submit",function(e){
       e.preventDefault();
@@ -2432,41 +2550,39 @@ function pageOnlineClasses(){
     '<h3 class="sans">Classes</h3><div id="classes-list">'+emptyBox("Loading...")+'</div>'+
     '<h3 class="sans" style="margin-top:1.6rem">Assignments</h3><div id="assignments-list">'+emptyBox("Loading...")+"</div>"+
     (canTeach?'<h3 class="sans" style="margin-top:1.6rem">Student Submissions</h3><div id="submissions-list">'+emptyBox("Loading...")+"</div>":""));
+  var classRows=[], assignmentRows=[], mySubmissions={}, submissionRows=[];
+  pagerReset("online-classes"); pagerReset("assignments"); pagerReset("submissions");
   function fmtWhen(iso){
     if(!iso) return "";
     try{return new Date(iso).toLocaleString("en-NG",{timeZone:"Africa/Lagos",
       day:"numeric",month:"short",year:"numeric",hour:"numeric",minute:"2-digit"});}
     catch(e){return iso.slice(0,16).replace("T"," ");}
   }
-  function loadClasses(){
-    sb.from("online_classes").select("*").order("starts_at",{ascending:false}).limit(100)
-    .then(function(r){
+  function renderClasses(){
       var box=document.getElementById("classes-list"); if(!box) return;
-      if(r.error){box.innerHTML=setupMissing(r.error)?setupNote():emptyBox("Online classes could not be loaded.");return;}
-      if(!r.data||!r.data.length){box.innerHTML=emptyBox("No online classes scheduled yet.");return;}
-      box.innerHTML='<div class="grid">'+r.data.map(function(c){
+      if(!classRows.length){box.innerHTML=emptyBox("No online classes scheduled yet.");return;}
+      box.innerHTML='<div class="grid">'+pagerSlice("online-classes",classRows).map(function(c){
         return '<article class="card"><span class="tag rose">'+esc(c.subject_name||"Class")+"</span>"+
         "<h3>"+esc(c.title)+'</h3><p class="sans">'+esc(fmtWhen(c.starts_at))+"<br>"+
         esc(c.class_name||"All classes")+"</p><p>"+esc(c.description||"")+"</p>"+
         (c.join_url?'<a class="btn small" target="_blank" rel="noopener" href="'+esc(c.join_url)+'">Join Class</a>':"")+
         "</article>";
-      }).join("")+"</div>";
+      }).join("")+"</div>"+pagerHtml("online-classes",classRows.length);
+      pagerBind(box,"online-classes",renderClasses);
+  }
+  function loadClasses(){
+    sb.from("online_classes").select("*").order("starts_at",{ascending:false}).limit(1000)
+    .then(function(r){
+      var box=document.getElementById("classes-list"); if(!box) return;
+      if(r.error){box.innerHTML=setupMissing(r.error)?setupNote():emptyBox("Online classes could not be loaded.");return;}
+      classRows=r.data||[]; renderClasses();
     });
   }
-  function loadAssignments(){
-    Promise.all([
-      sb.from("assignments").select("*").order("created_at",{ascending:false}).limit(100),
-      hasRole("student")
-        ? sb.from("assignment_submissions").select("*").eq("student_user_id",state.user.id)
-        : Promise.resolve({data:[]})
-    ]).then(function(res){
+  function renderAssignments(){
       var box=document.getElementById("assignments-list"); if(!box) return;
-      var r=res[0];
-      if(r.error){box.innerHTML=setupMissing(r.error)?setupNote():emptyBox("Assignments could not be loaded.");return;}
-      if(!r.data||!r.data.length){box.innerHTML=emptyBox("No assignments yet.");return;}
-      var mine={};
-      (res[1].data||[]).forEach(function(s){mine[s.assignment_id]=s;});
-      box.innerHTML=r.data.map(function(a){
+      if(!assignmentRows.length){box.innerHTML=emptyBox("No assignments yet.");return;}
+      var mine=mySubmissions;
+      box.innerHTML=pagerSlice("assignments",assignmentRows).map(function(a){
         var sub=mine[a.id];
         return '<article class="card" style="margin-bottom:1rem"><span class="tag rose">'+
         esc(a.subject_name||"Assignment")+'</span> <span class="tag">'+esc(a.class_name||"All classes")+"</span>"+
@@ -2485,7 +2601,8 @@ function pageOnlineClasses(){
             '<p><button class="btn small">'+(sub?"Update Submission":"Submit Assignment")+"</button></p></form>"
           : "")+
         "</article>";
-      }).join("");
+      }).join("")+pagerHtml("assignments",assignmentRows.length);
+      pagerBind(box,"assignments",renderAssignments);
       Array.prototype.forEach.call(box.querySelectorAll("[data-download]"),function(b){
         b.addEventListener("click",function(){openPrivateFile(b.getAttribute("data-download"));});
       });
@@ -2514,16 +2631,27 @@ function pageOnlineClasses(){
           });
         });
       });
+  }
+  function loadAssignments(){
+    Promise.all([
+      sb.from("assignments").select("*").order("created_at",{ascending:false}).limit(1000),
+      hasRole("student")
+        ? sb.from("assignment_submissions").select("*").eq("student_user_id",state.user.id)
+        : Promise.resolve({data:[]})
+    ]).then(function(res){
+      var box=document.getElementById("assignments-list"); if(!box) return;
+      var r=res[0];
+      if(r.error){box.innerHTML=setupMissing(r.error)?setupNote():emptyBox("Assignments could not be loaded.");return;}
+      assignmentRows=r.data||[];
+      mySubmissions={};
+      (res[1].data||[]).forEach(function(s){mySubmissions[s.assignment_id]=s;});
+      renderAssignments();
     });
   }
-  function loadSubmissions(){
-    if(!canTeach) return;
-    sb.from("assignment_submissions").select("*").order("created_at",{ascending:false}).limit(200)
-    .then(function(r){
+  function renderSubmissions(){
       var box=document.getElementById("submissions-list"); if(!box) return;
-      if(r.error){box.innerHTML=setupMissing(r.error)?setupNote():emptyBox("Submissions could not be loaded.");return;}
-      if(!r.data||!r.data.length){box.innerHTML=emptyBox("No student submissions yet.");return;}
-      box.innerHTML=r.data.map(function(s){
+      if(!submissionRows.length){box.innerHTML=emptyBox("No student submissions yet.");return;}
+      box.innerHTML=pagerSlice("submissions",submissionRows).map(function(s){
         return '<article class="card" style="margin-bottom:1rem"><p class="sans"><b>'+
         esc(s.title||"Assignment submission")+'</b> <span class="tag">'+esc(s.status)+"</span><br>"+
         esc((s.created_at||"").slice(0,10))+"</p><p>"+esc(s.message||"")+"</p>"+
@@ -2532,7 +2660,8 @@ function pageOnlineClasses(){
         '<label>Grade<input name="grade" maxlength="20" value="'+esc(s.grade||"")+'"></label>'+
         '<label>Feedback<input name="feedback" maxlength="500" value="'+esc(s.feedback||"")+'"></label></div>'+
         '<p><button class="btn small">Save Grade</button></p></form></article>';
-      }).join("");
+      }).join("")+pagerHtml("submissions",submissionRows.length);
+      pagerBind(box,"submissions",renderSubmissions);
       Array.prototype.forEach.call(box.querySelectorAll("[data-download]"),function(b){
         b.addEventListener("click",function(){openPrivateFile(b.getAttribute("data-download"));});
       });
@@ -2549,6 +2678,14 @@ function pageOnlineClasses(){
           });
         });
       });
+  }
+  function loadSubmissions(){
+    if(!canTeach) return;
+    sb.from("assignment_submissions").select("*").order("created_at",{ascending:false}).limit(1000)
+    .then(function(r){
+      var box=document.getElementById("submissions-list"); if(!box) return;
+      if(r.error){box.innerHTML=setupMissing(r.error)?setupNote():emptyBox("Submissions could not be loaded.");return;}
+      submissionRows=r.data||[]; renderSubmissions();
     });
   }
   if(canTeach){
@@ -2595,12 +2732,27 @@ function pageSubjectRegistration(){
   portalChrome("subject-registration",
     '<h2 class="sans">Subject Registration</h2><div id="subj-msg"></div>'+
     '<p class="sans">Student and teacher share one registration. If the student has registered a subject, the teacher will see it already done, and the other way round.</p>'+
-    (canTeach?'<label for="subj-student">Select student</label><select id="subj-student"><option value="">Loading students...</option></select>':"")+
+    (canTeach?'<label for="subj-student-search">Search student</label><input id="subj-student-search" type="search" placeholder="Name, class or admission number" autocomplete="off">'+
+    '<label for="subj-student">Select student</label><select id="subj-student"><option value="">Loading students...</option></select><p class="subject-pager-note" id="subj-student-note"></p>':"")+
     '<div class="dash-filters"><label>Session<select id="subj-session">'+sessionOptions(admissionSessions()[0])+'</select></label>'+
     '<label>Term<select id="subj-term">'+termOptions("First Term")+'</select></label></div>'+
     '<div id="subj-box">'+emptyBox("Loading...")+"</div>");
   var settings={}, students=[], targetId=canTeach?null:state.user.id, targetClass=null, targetName=canTeach?null:((state.profile&&state.profile.full_name)||null);
+  /* Selections live here, not only in the DOM, so ticking subjects
+     on page 1 and moving to page 2 never loses them. */
+  var selectedSubjects={}, registeredRows=[];
+  pagerReset("subject-registration");
   function renderSubjects(registered){
+    if(registered){
+      registeredRows=registered;
+      selectedSubjects={};
+      registered.forEach(function(r){
+        var match=DASH_SUBJECTS.filter(function(x){
+          return x.toLowerCase()===String(r.subject_name||"").toLowerCase();})[0];
+        selectedSubjects[match||r.subject_name]=true;
+      });
+    }
+    registered=registeredRows;
     var box=document.getElementById("subj-box"); if(!box) return;
     if(canTeach&&!targetId){box.innerHTML=emptyBox("Select a student to register subjects for them.");return;}
     var open=settings.subject_registration_open!==false;
@@ -2611,21 +2763,34 @@ function pageSubjectRegistration(){
         ? '<div class="msg ok">Subject registration is open.</div>'
         : '<div class="msg info">Subject registration is currently closed by the school office.'+
           (canTeach?" Teachers and admins can still update registrations.":"")+"</div>")+
-      '<div class="subject-grid">'+DASH_SUBJECTS.map(function(s){
+      '<p class="subject-pager-note" id="subj-selected-count"></p>'+
+      '<div class="subject-grid">'+pagerSlice("subject-registration",DASH_SUBJECTS).map(function(s){
         var reg=byName[s.toLowerCase()];
         return '<label class="subject-check"><input type="checkbox" value="'+esc(s)+'"'+
-          (reg?" checked":"")+((!open&&!canTeach)?" disabled":"")+"> <span>"+esc(s)+
+          (selectedSubjects[s]?" checked":"")+((!open&&!canTeach)?" disabled":"")+"> <span>"+esc(s)+
           (reg?' <small>registered by '+esc(reg.registered_by_role||"school")+"</small>":"")+
           "</span></label>";
-      }).join("")+"</div>"+
+      }).join("")+"</div>"+pagerHtml("subject-registration",DASH_SUBJECTS.length)+
       ((open||canTeach)?'<p style="margin-top:1rem"><button type="button" class="btn" id="subj-save">Save Subject Registration</button></p>':"");
+    function paintSelectedCount(){
+      var el=document.getElementById("subj-selected-count");
+      var n=Object.keys(selectedSubjects).length;
+      if(el) el.textContent=n+" subject(s) selected. Selections are kept when you move between pages.";
+    }
+    paintSelectedCount();
+    Array.prototype.forEach.call(box.querySelectorAll('input[type="checkbox"]'),function(c){
+      c.addEventListener("change",function(){
+        if(c.checked) selectedSubjects[c.value]=true;
+        else delete selectedSubjects[c.value];
+        paintSelectedCount();
+      });
+    });
+    pagerBind(box,"subject-registration",function(){renderSubjects();});
     var save=document.getElementById("subj-save");
     if(!save) return;
     save.addEventListener("click",function(){
       save.disabled=true;
-      var checked=Array.prototype.map.call(
-        box.querySelectorAll('input[type="checkbox"]:checked'),
-        function(c){return c.value;});
+      var checked=Object.keys(selectedSubjects);
       var checkedLower=checked.map(function(s){return s.toLowerCase();});
       var toAdd=checked.filter(function(s){return !byName[s.toLowerCase()];});
       var toRemove=registered.filter(function(r){
@@ -2672,8 +2837,8 @@ function pageSubjectRegistration(){
         renderSubjects(r.data||[]);
       });
   }
-  document.getElementById("subj-session").addEventListener("change",loadRegistered);
-  document.getElementById("subj-term").addEventListener("change",loadRegistered);
+  document.getElementById("subj-session").addEventListener("change",function(){pagerReset("subject-registration");loadRegistered();});
+  document.getElementById("subj-term").addEventListener("change",function(){pagerReset("subject-registration");loadRegistered();});
   dashSettings().then(function(s){
     settings=s;
     if(s.current_session) document.getElementById("subj-session").value=s.current_session;
@@ -2688,16 +2853,34 @@ function pageSubjectRegistration(){
           return;
         }
         students=r.data||[];
-        sel.innerHTML='<option value="">Select a student</option>'+students.map(function(st){
+        function studentOption(st){
           return '<option value="'+esc(st.user_id)+'">'+esc(st.full_name)+
             (st.current_class?" \u2014 "+esc(st.current_class):"")+
             (st.admission_number?" ("+esc(st.admission_number)+")":"")+"</option>";
-        }).join("");
+        }
+        function renderStudentOptions(){
+          var q=(document.getElementById("subj-student-search").value||"").trim().toLowerCase();
+          var matched=students.filter(function(st){
+            return !q||[st.full_name,st.current_class,st.admission_number].join(" ")
+              .toLowerCase().indexOf(q)>=0;});
+          var shown=matched.slice(0,PAGE_SIZE);
+          var selected=students.filter(function(x){return x.user_id===targetId;})[0];
+          if(selected&&shown.indexOf(selected)<0) shown=[selected].concat(shown.slice(0,PAGE_SIZE-1));
+          sel.innerHTML='<option value="">Select a student</option>'+shown.map(studentOption).join("");
+          sel.value=targetId||"";
+          var note=document.getElementById("subj-student-note");
+          if(note) note.textContent=matched.length>PAGE_SIZE
+            ? "Showing "+shown.length+" of "+matched.length+" students. Search by name, class or admission number to find the rest."
+            : "";
+        }
+        renderStudentOptions();
+        document.getElementById("subj-student-search").addEventListener("input",renderStudentOptions);
         sel.addEventListener("change",function(){
           targetId=sel.value||null;
           var st=students.filter(function(x){return x.user_id===targetId;})[0];
           targetClass=st?st.current_class:null;
           targetName=st?st.full_name:null;
+          pagerReset("subject-registration");
           loadRegistered();
         });
         renderSubjects([]);
@@ -2755,14 +2938,16 @@ function pageSubjectAssigned(){
   function row(label,value){
     return value?'<div class="receipt-success-row"><span>'+esc(label)+'</span><b>'+esc(value)+'</b></div>':"";
   }
-  function subjectList(heading,names,mark){
+  pagerReset("assigned-subjects-list"); pagerReset("already-subjects-list");
+  function subjectList(heading,names,mark,key){
     if(!names.length) return "";
     return '<h3 class="sans subject-success-heading">'+esc(heading)+'</h3>'+
-      '<ul class="subject-success-list">'+names.map(function(name){
+      '<ul class="subject-success-list">'+pagerSlice(key,names).map(function(name){
         return '<li><span class="subject-success-check'+(mark==="x"?" assignment-result-x":"")+
           '" aria-hidden="true">'+(mark==="x"?"&#10005;":"&#10003;")+'</span>'+esc(name)+'</li>';
-      }).join("")+'</ul>';
+      }).join("")+'</ul>'+pagerHtml(key,names.length);
   }
+  function renderPage(){
   var details="";
   if(d){
     details='<div class="receipt-success-details">'+
@@ -2775,8 +2960,8 @@ function pageSubjectAssigned(){
       (d.error?'<div class="msg err assignment-result-error" role="alert"><strong>Reason:</strong> '+esc(d.error)+'</div>':"")+
       subjectList(status==="unassigned"?"Unassigned Subject":
                   (failed?"Subjects Not Assigned":"Assigned Subjects"),
-                  subjects,failed||status==="unassigned"?"x":"tick")+
-      subjectList("Already Assigned (unchanged)",already,"tick");
+                  subjects,failed||status==="unassigned"?"x":"tick","assigned-subjects-list")+
+      subjectList("Already Assigned (unchanged)",already,"tick","already-subjects-list");
   }else{
     details='<p class="receipt-success-text">You can see, assign and unassign teacher subjects any time '+
       'on the Teachers page.</p>';
@@ -2799,39 +2984,76 @@ function pageSubjectAssigned(){
     '<a class="btn" href="#/portal/teachers">'+(failed?"Back to Teachers to Try Again":"Back to Teachers")+'</a>'+
     '<a class="btn alt" href="#/portal/dashboard">Go to Dashboard</a>'+
     '</div></section></div>');
+  pagerBind(document,"assigned-subjects-list",renderPage);
+  pagerBind(document,"already-subjects-list",renderPage);
+  }
+  renderPage();
 }
 
 function pageAdminTeachers(){
   portalChrome("teachers",
     '<h2 class="sans">Teachers</h2><div id="teachers-msg" aria-live="polite"></div>'+
     '<div class="card" style="margin-bottom:1rem"><h3>Assign Subjects to a Teacher</h3>'+
-    '<p class="sans">Admin and Super Admin can assign subjects. A teacher can enter scores only for subjects assigned here. To unassign a subject, use the Unassign button beside it under Current Subject Assignments below.</p>'+
     '<label for="teacher-search">Search teacher</label>'+
     '<input id="teacher-search" type="search" placeholder="Name or email" autocomplete="off">'+
     '<label for="assign-teacher">Teacher</label>'+
     '<select id="assign-teacher"><option value="">Loading teachers...</option></select>'+
+    '<p class="subject-pager-note" id="teacher-options-note"></p>'+
     '<label for="assign-class">Class (optional)</label>'+
     '<select id="assign-class">'+classOptions("","All classes")+'</select>'+
-    '<div class="subject-grid" id="assign-subjects">'+DASH_SUBJECTS.map(function(sub){
-      return '<label class="subject-check"><input type="checkbox" value="'+esc(sub)+'"> <span>'+esc(sub)+"</span></label>";
-    }).join("")+"</div>"+
+    '<p class="subject-pager-note" id="assign-selected-count"></p>'+
+    '<div id="assign-subjects"></div>'+
     '<p style="margin-top:1rem"><button type="button" class="btn" id="assign-save">Assign Selected Subjects</button></p></div>'+
     '<div class="card"><h3>Current Subject Assignments</h3><div id="teacher-assignments">'+
     emptyBox("Loading...")+"</div></div>");
-  var teachers=[], assignments=[];
+  var teachers=[], assignments=[], selectedTeacherId="", selectedAssignSubjects={};
+  pagerReset("assign-subjects"); pagerReset("teacher-assignments");
   var teacherSel=document.getElementById("assign-teacher");
+  function renderAssignSubjects(){
+    var box=document.getElementById("assign-subjects"); if(!box) return;
+    box.innerHTML='<div class="subject-grid">'+pagerSlice("assign-subjects",DASH_SUBJECTS).map(function(sub){
+      return '<label class="subject-check"><input type="checkbox" value="'+esc(sub)+'"'+
+        (selectedAssignSubjects[sub]?" checked":"")+'> <span>'+esc(sub)+"</span></label>";
+    }).join("")+"</div>"+pagerHtml("assign-subjects",DASH_SUBJECTS.length);
+    var note=document.getElementById("assign-selected-count");
+    if(note) note.textContent=Object.keys(selectedAssignSubjects).length+
+      " subject(s) selected. Selections are kept when you move between pages.";
+    Array.prototype.forEach.call(box.querySelectorAll('input[type="checkbox"]'),function(c){
+      c.addEventListener("change",function(){
+        if(c.checked) selectedAssignSubjects[c.value]=true;
+        else delete selectedAssignSubjects[c.value];
+        var n=document.getElementById("assign-selected-count");
+        if(n) n.textContent=Object.keys(selectedAssignSubjects).length+
+          " subject(s) selected. Selections are kept when you move between pages.";
+      });
+    });
+    pagerBind(box,"assign-subjects",renderAssignSubjects);
+  }
+  renderAssignSubjects();
   function teacherLabel(t){
     return (t.full_name?t.full_name+" — ":"")+t.email;
   }
   function renderTeacherOptions(){
     var q=(document.getElementById("teacher-search").value||"").trim().toLowerCase();
-    var shown=teachers.filter(function(t){
+    var matched=teachers.filter(function(t){
       return !q||teacherLabel(t).toLowerCase().indexOf(q)>=0;});
+    var shown=matched.slice(0,PAGE_SIZE);
+    var selected=teachers.filter(function(t){return t.user_id===selectedTeacherId;})[0];
+    if(selected&&shown.indexOf(selected)<0)
+      shown=[selected].concat(shown.slice(0,PAGE_SIZE-1));
     teacherSel.innerHTML=shown.length
       ? shown.map(function(t){
           return '<option value="'+esc(t.user_id)+'">'+esc(teacherLabel(t))+"</option>";}).join("")
       : '<option value="">No teacher matches that search</option>';
+    if(selectedTeacherId&&shown.some(function(t){return t.user_id===selectedTeacherId;}))
+      teacherSel.value=selectedTeacherId;
+    else selectedTeacherId=teacherSel.value||"";
+    var note=document.getElementById("teacher-options-note");
+    if(note) note.textContent=matched.length>PAGE_SIZE
+      ? "Showing "+shown.length+" of "+matched.length+" teachers. Search by name or email to find the rest."
+      : "";
   }
+  teacherSel.addEventListener("change",function(){selectedTeacherId=teacherSel.value||"";});
   function renderAssignments(){
     var box=document.getElementById("teacher-assignments"); if(!box) return;
     if(!assignments.length){
@@ -2839,7 +3061,7 @@ function pageAdminTeachers(){
     }
     var byId={}; teachers.forEach(function(t){byId[t.user_id]=t;});
     box.innerHTML='<div class="tablewrap"><table><thead><tr><th>Teacher</th><th>Subject</th><th>Class</th><th></th></tr></thead><tbody>'+
-      assignments.map(function(a){
+      pagerSlice("teacher-assignments",assignments).map(function(a){
         var t=byId[a.teacher_user_id];
         return "<tr><td>"+esc(t?teacherLabel(t):"Teacher")+"</td><td><b>"+
           esc(a.subject_name)+"</b></td><td>"+esc(a.class_name||"All classes")+
@@ -2849,7 +3071,8 @@ function pageAdminTeachers(){
           '" data-subject-name="'+esc(a.subject_name)+
           '" data-class-name="'+esc(a.class_name||"All classes")+
           '">Unassign</button></td></tr>';
-      }).join("")+"</tbody></table></div>";
+      }).join("")+"</tbody></table></div>"+pagerHtml("teacher-assignments",assignments.length);
+    pagerBind(box,"teacher-assignments",renderAssignments);
   }
   function loadAssignments(){
     return sb.from("teacher_subjects").select("*")
@@ -2913,9 +3136,7 @@ function pageAdminTeachers(){
   document.getElementById("assign-save").addEventListener("click",function(){
     var btn=this, teacherId=teacherSel.value, className=val("assign-class")||null;
     var teacher=teachers.filter(function(t){return t.user_id===teacherId;})[0]||null;
-    var checked=Array.prototype.map.call(
-      document.querySelectorAll('#assign-subjects input[type="checkbox"]:checked'),
-      function(c){return c.value;});
+    var checked=Object.keys(selectedAssignSubjects);
     var details={
       teacherName:teacher?(teacher.full_name||""):"",
       teacherEmail:teacher?(teacher.email||""):"",
@@ -3000,8 +3221,22 @@ function pageMyClasses(){
   portalChrome("my-classes",
     '<h2 class="sans">My Classes</h2><p class="sans">Subjects assigned to you by Admin or Super Admin. You can enter scores for these subjects.</p>'+
     '<div id="my-classes-box">'+emptyBox("Loading...")+"</div>");
+  var rows=[];
+  pagerReset("my-classes");
+  function renderMyClasses(){
+    var box=document.getElementById("my-classes-box"); if(!box) return;
+    if(!rows.length){
+      box.innerHTML=emptyBox("No subjects assigned yet. Ask Admin or Super Admin to assign your subjects under Teachers.");
+      return;
+    }
+    box.innerHTML='<div class="grid">'+pagerSlice("my-classes",rows).map(function(a){
+      return '<div class="card"><h3>'+esc(a.subject_name)+'</h3><p class="sans">'+
+        esc(a.class_name||"All classes")+'</p><p><a class="btn small" href="#/portal/scores">Enter Scores</a></p></div>';
+    }).join("")+"</div>"+pagerHtml("my-classes",rows.length);
+    pagerBind(box,"my-classes",renderMyClasses);
+  }
   sb.from("teacher_subjects").select("*").eq("teacher_user_id",state.user.id)
-    .order("subject_name").then(function(r){
+    .order("subject_name").limit(1000).then(function(r){
       var box=document.getElementById("my-classes-box"); if(!box) return;
       if(r.error){
         box.innerHTML=setupMissing(r.error)
@@ -3009,14 +3244,7 @@ function pageMyClasses(){
           : emptyBox("Your assignments could not be loaded.");
         return;
       }
-      if(!r.data||!r.data.length){
-        box.innerHTML=emptyBox("No subjects assigned yet. Ask Admin or Super Admin to assign your subjects under Teachers.");
-        return;
-      }
-      box.innerHTML='<div class="grid">'+r.data.map(function(a){
-        return '<div class="card"><h3>'+esc(a.subject_name)+'</h3><p class="sans">'+
-          esc(a.class_name||"All classes")+'</p><p><a class="btn small" href="#/portal/scores">Enter Scores</a></p></div>';
-      }).join("")+"</div>";
+      rows=r.data||[]; renderMyClasses();
     });
 }
 
@@ -3033,9 +3261,11 @@ function pageScoresSubmitted(){
   try{ d=JSON.parse(sessionStorage.getItem("qrc_last_scores_submission")||"null"); }catch(e){ d=null; }
   var failed=!!(d&&d.status==="failed");
   var rows=(d&&Array.isArray(d.students))?d.students:[];
+  pagerReset("scores-submitted-list");
   function row(label,value){
     return value?'<div class="receipt-success-row"><span>'+esc(label)+'</span><b>'+esc(value)+'</b></div>':"";
   }
+  function renderPage(){
   var details="";
   if(d){
     details='<div class="receipt-success-details">'+
@@ -3051,13 +3281,13 @@ function pageScoresSubmitted(){
         ? '<h3 class="sans subject-success-heading">'+(failed?"Scores Not Submitted":"Submitted Scores")+'</h3>'+
           '<div class="tablewrap scores-result-table"><table><thead><tr><th>Student</th><th>CA</th>'+
           '<th>Assignment</th><th>Exam</th><th>Total</th><th>Grade</th></tr></thead><tbody>'+
-          rows.map(function(r){
+          pagerSlice("scores-submitted-list",rows).map(function(r){
             return '<tr><td class="scores-result-student"><b>'+esc(r.name||"Student")+"</b>"+
               (r.edited?' <span class="tag score-edited-tag">Edited</span>':"")+"</td>"+
               '<td data-label="CA">'+esc(r.ca)+'</td><td data-label="Assignment">'+esc(r.assignment)+
               '</td><td data-label="Exam">'+esc(r.exam)+'</td>'+
               '<td data-label="Total"><b>'+esc(r.total)+'</b></td><td data-label="Grade">'+esc(r.grade)+"</td></tr>";
-          }).join("")+"</tbody></table></div>"
+          }).join("")+"</tbody></table></div>"+pagerHtml("scores-submitted-list",rows.length)
         : "");
   }else{
     details='<p class="receipt-success-text">Submitted scores stay editable on the Enter Scores page '+
@@ -3084,6 +3314,9 @@ function pageScoresSubmitted(){
     '<a class="btn" href="#/portal/scores">'+(failed?"Back to Enter Scores to Try Again":"Back to Enter Scores")+'</a>'+
     '<a class="btn alt" href="#/portal/dashboard">Go to Dashboard</a>'+
     '</div></section></div>');
+  pagerBind(document,"scores-submitted-list",renderPage);
+  }
+  renderPage();
 }
 
 function pageEnterScores(){
@@ -3098,6 +3331,11 @@ function pageEnterScores(){
     '</div><p><button type="button" class="btn" id="score-load">Load Students</button></p></div>'+
     '<div id="scores-box">'+emptyBox("Choose a subject, then load students.")+"</div>");
   var settings={}, scheme=markSchemeOf({}), students=[], existing={}, teacherAssignments=[];
+  /* Typed marks live here keyed by student, so paging through
+     8 students at a time never loses unsaved scores, and Save /
+     Submit covers every student, not only the visible page. */
+  var scoreInputs={};
+  pagerReset("enter-scores");
   function numOrNull(v){
     v=String(v==null?"":v).trim(); if(v==="") return null;
     var n=Number(v); return isNaN(n)?NaN:n;
@@ -3139,8 +3377,9 @@ function pageEnterScores(){
       "<th>CA ("+esc(scheme.ca)+")</th><th>Assignment ("+esc(scheme.assignment)+")</th>"+
       "<th>Exam ("+esc(scheme.exam)+")</th><th>Total (100)</th><th>Grade</th><th>Status</th>"+
       "</tr></thead><tbody>"+
-      students.map(function(st){
+      pagerSlice("enter-scores",students).map(function(st){
         var ex=existing[st.user_id]||{};
+        var typed=scoreInputs[st.user_id]||{};
         var locked=ex.status==="published"&&!isAdmin();
         function input(kind,max,value){
           return '<input type="number" min="0" max="'+esc(max)+'" step="0.5" data-score="'+kind+
@@ -3151,22 +3390,28 @@ function pageEnterScores(){
           (st.admission_number?"<br><small>"+esc(st.admission_number)+"</small>":"")+
           (st.registered?' <span class="tag">Registered</span>':"")+"</td>"+
           "<td>"+esc(st.current_class||"")+"</td>"+
-          "<td>"+input("ca",scheme.ca,ex.ca_score)+"</td>"+
-          "<td>"+input("assignment",scheme.assignment,ex.assignment_score)+"</td>"+
-          "<td>"+input("exam",scheme.exam,ex.exam_score)+"</td>"+
+          "<td>"+input("ca",scheme.ca,typed.ca!=null?typed.ca:ex.ca_score)+"</td>"+
+          "<td>"+input("assignment",scheme.assignment,typed.assignment!=null?typed.assignment:ex.assignment_score)+"</td>"+
+          "<td>"+input("exam",scheme.exam,typed.exam!=null?typed.exam:ex.exam_score)+"</td>"+
           '<td><b data-total>0</b></td><td data-grade></td>'+
           "<td>"+statusHtml(ex)+"</td></tr>";
-      }).join("")+"</tbody></table></div>"+
-      '<p class="sans">Save Draft keeps partial marks. Submit Scores sends complete marks for Admin to publish. Submitted scores stay editable here if you made a mistake: change the marks and click Submit Scores again. Once Admin publishes, teachers can no longer edit. Total can never pass 100.</p>'+
+      }).join("")+"</tbody></table></div>"+pagerHtml("enter-scores",students.length)+
+      '<p class="sans">Showing 8 students per page. Marks you type are kept when you move between pages, and Save Draft / Submit Scores covers every student. Save Draft keeps partial marks. Submit Scores sends complete marks for Admin to publish. Submitted scores stay editable here if you made a mistake: change the marks and click Submit Scores again. Once Admin publishes, teachers can no longer edit. Total can never pass 100.</p>'+
       '<p style="display:flex;gap:.6rem;flex-wrap:wrap">'+
       '<button type="button" class="btn alt" id="scores-draft">Save Draft</button>'+
       '<button type="button" class="btn" id="scores-submit">Submit Scores</button></p></div>';
     Array.prototype.forEach.call(box.querySelectorAll("tr[data-student]"),function(tr){
       paintRow(tr);
+      var uid=tr.getAttribute("data-student");
       Array.prototype.forEach.call(tr.querySelectorAll("[data-score]"),function(inp){
-        inp.addEventListener("input",function(){paintRow(tr);});
+        inp.addEventListener("input",function(){
+          if(!scoreInputs[uid]) scoreInputs[uid]={};
+          scoreInputs[uid][inp.getAttribute("data-score")]=inp.value;
+          paintRow(tr);
+        });
       });
     });
+    pagerBind(box,"enter-scores",renderStudents);
     document.getElementById("scores-draft").addEventListener("click",function(){saveScores("draft",this);});
     document.getElementById("scores-submit").addEventListener("click",function(){saveScores("submitted",this);});
   }
@@ -3189,13 +3434,23 @@ function pageEnterScores(){
       if(status==="submitted") showScoresResult(resultDetails("failed",message));
       else dashMsg("scores-msg",message);
     }
+    /* Sync the visible page first, then read every student from
+       scoreInputs so off-page marks are saved too. */
     Array.prototype.forEach.call(
       document.querySelectorAll("#scores-box tr[data-student]"),function(tr){
-        var uid=tr.getAttribute("data-student");
-        var st=students.filter(function(x){return x.user_id===uid;})[0]||{};
-        var ca=numOrNull(tr.querySelector('[data-score="ca"]').value);
-        var asg=numOrNull(tr.querySelector('[data-score="assignment"]').value);
-        var exam=numOrNull(tr.querySelector('[data-score="exam"]').value);
+        var uid0=tr.getAttribute("data-student");
+        if(!scoreInputs[uid0]) scoreInputs[uid0]={};
+        ["ca","assignment","exam"].forEach(function(k){
+          scoreInputs[uid0][k]=tr.querySelector('[data-score="'+k+'"]').value;
+        });
+      });
+    students.forEach(function(st){
+        var uid=st.user_id;
+        var typed=scoreInputs[uid]||{};
+        var ex0=existing[uid]||{};
+        var ca=numOrNull(typed.ca!=null?typed.ca:ex0.ca_score);
+        var asg=numOrNull(typed.assignment!=null?typed.assignment:ex0.assignment_score);
+        var exam=numOrNull(typed.exam!=null?typed.exam:ex0.exam_score);
         if(ca==null&&asg==null&&exam==null) return;
         if([ca,asg,exam].some(function(n){return n!=null&&(isNaN(n)||n<0);}))
           invalid="Marks cannot be negative or blank text.";
@@ -3225,7 +3480,7 @@ function pageEnterScores(){
           entered_by:ex&&ex.entered_by?ex.entered_by:state.user.id,
           _edited:edited
         });
-      });
+    });
     if(invalid){fail(invalid);return;}
     if(!rows.length){
       fail(status==="submitted"
@@ -3270,6 +3525,7 @@ function pageEnterScores(){
     });
   }
   function loadStudents(){
+    pagerReset("enter-scores"); scoreInputs={};
     var subject=val("score-subject");
     if(!subject){dashMsg("scores-msg","Select a subject first.");return;}
     var box=document.getElementById("scores-box");
@@ -3292,7 +3548,13 @@ function pageEnterScores(){
     }).then(function(r){
       if(!r) return;
       existing={};
-      (r.data||[]).forEach(function(row){existing[row.student_user_id]=row;});
+      (r.data||[]).forEach(function(row){
+        existing[row.student_user_id]=row;
+        scoreInputs[row.student_user_id]={
+          ca:row.ca_score==null?"":String(row.ca_score),
+          assignment:row.assignment_score==null?"":String(row.assignment_score),
+          exam:row.exam_score==null?"":String(row.exam_score)};
+      });
       renderStudents();
     });
   }
@@ -3425,6 +3687,7 @@ function pageResultsAdmin(){
     '<p><button type="button" class="btn" id="pub-btn">Publish Submitted Results</button></p></div>');
 
   var completeness=null;
+  pagerReset("completeness");
   var completenessKey="";
   var completenessError=null;
   var completenessLoadId=0;
@@ -3486,18 +3749,19 @@ function pageResultsAdmin(){
         '<th>Subject</th><th>Class</th><th>Teacher</th><th>Expected</th><th>Draft</th>'+
         '<th>Submitted</th><th>Published</th><th>Missing</th><th>Complete</th><th>Status</th>'+
         '<th>Missing / draft students</th></tr></thead><tbody>'+
-        rows.map(function(row){
+        pagerSlice("completeness",rows).map(function(row,rowIdx){
           var students=row.incomplete_students||[];
+          var missKey="completeness-missing-"+(pagerPage("completeness",rows.length)-1)*PAGE_SIZE+"-"+rowIdx;
           var details=students.length
             ? '<details class="completeness-details"><summary>View '+students.length+
               ' student(s)</summary><ul>'+
-              students.map(function(st){
+              pagerSlice(missKey,students).map(function(st){
                 return '<li><span><b>'+esc(st.student_name||"Student")+"</b>"+
                   (st.admission_number?' <span class="completeness-muted">('+esc(st.admission_number)+")</span>":"")+
                   (st.class_name?' <span class="completeness-muted">'+esc(st.class_name)+"</span>":"")+
                   '</span><span class="tag '+(st.status==="draft"?"score-status-draft":"completeness-status-incomplete")+'">'+
                   (st.status==="draft"?"Draft":"Missing")+"</span></li>";
-              }).join("")+"</ul></details>"
+              }).join("")+"</ul>"+pagerHtml(missKey,students.length)+"</details>"
             : '<span class="completeness-muted">None</span>';
           return '<tr><td><b>'+esc(row.subject_name)+'</b></td>'+
             '<td>'+esc(row.class_name||"All classes")+'</td>'+
@@ -3510,7 +3774,7 @@ function pageResultsAdmin(){
               progressBar(row.complete_percent,row.subject_name+" complete")+'</td>'+
             '<td>'+statusTag(row.status||"Incomplete")+'</td>'+
             '<td>'+details+'</td></tr>';
-        }).join("")+"</tbody></table></div>";
+        }).join("")+"</tbody></table></div>"+pagerHtml("completeness",rows.length);
     }
     box.innerHTML=banner+
       '<div class="completeness-summary">'+cards.map(function(i){
@@ -3521,6 +3785,18 @@ function pageResultsAdmin(){
       '<span>'+(submitted+published)+" of "+expected+" expected score(s) submitted or published</span></div>"+
       progressBar(summary.complete_percent,"Overall complete")+"</div>"+
       table;
+    pagerBind(box,"completeness",function(){renderCompleteness(completeness||data);});
+    Array.prototype.forEach.call(box.querySelectorAll("[data-pager]"),function(b){
+      var key=b.getAttribute("data-pager");
+      if(key==="completeness") return;
+      b.addEventListener("click",function(){
+        if(b.disabled) return;
+        pagerPages[key]=parseInt(b.getAttribute("data-pager-page"),10)||1;
+        renderCompleteness(completeness||data);
+        var det=box.querySelectorAll(".completeness-details");
+        Array.prototype.forEach.call(det,function(d){d.open=true;});
+      });
+    });
   }
   function loadCompleteness(){
     var sel=selection();
@@ -3583,6 +3859,7 @@ function pageResultsAdmin(){
     });
   }
   function refreshAll(){
+    pagerReset("completeness");
     loadCounts();
     return loadCompleteness();
   }
@@ -3813,11 +4090,13 @@ function portalPage(section){
   if(section==="events-admin") return pageEventsAdmin();
   if(section==="admissions-admin"){
     portalChrome(section,'<h2 class="sans">Admission Enquiries</h2><div id="apps">'+emptyBox("Loading...")+"</div>");
-    sb.from("admission_applications").select("*").order("created_at",{ascending:false}).limit(100).then(function(r){
-      var el=document.getElementById("apps");
-      if(!r.data||!r.data.length){el.innerHTML=emptyBox("No admission enquiries yet.");return;}
+    var appRows=[]; pagerReset("admissions-admin");
+    var renderApps=function(){
+      var el=document.getElementById("apps"); if(!el) return;
+      if(!appRows.length){el.innerHTML=emptyBox("No admission enquiries yet.");return;}
       el.innerHTML='<div class="tablewrap"><table><thead><tr><th>Date</th><th>Reference</th><th>Guardian</th><th>Phone</th><th>Student</th><th>Class</th><th>Science or Arts</th><th>Session / Term</th><th>Passport</th><th>Status</th></tr></thead><tbody>'+
-        r.data.map(function(a){return "<tr><td>"+esc((a.created_at||"").slice(0,10))+"</td><td>"+esc(a.application_reference||"")+"</td><td>"+esc(a.guardian_name)+"</td><td>"+esc(a.phone)+"</td><td>"+esc(a.child_name)+"</td><td>"+esc(a.preferred_class||a.class_applying)+"</td><td>"+esc(a.science_or_arts||"")+"</td><td>"+esc([a.academic_session,a.term].filter(Boolean).join(" / "))+"</td><td>"+(a.passport_path?'<button type="button" class="btn small alt adm-passport-view" data-path="'+esc(a.passport_path)+'">View</button>':"")+"</td><td>"+esc(a.status)+"</td></tr>";}).join("")+"</tbody></table></div>";
+        pagerSlice("admissions-admin",appRows).map(function(a){return "<tr><td>"+esc((a.created_at||"").slice(0,10))+"</td><td>"+esc(a.application_reference||"")+"</td><td>"+esc(a.guardian_name)+"</td><td>"+esc(a.phone)+"</td><td>"+esc(a.child_name)+"</td><td>"+esc(a.preferred_class||a.class_applying)+"</td><td>"+esc(a.science_or_arts||"")+"</td><td>"+esc([a.academic_session,a.term].filter(Boolean).join(" / "))+"</td><td>"+(a.passport_path?'<button type="button" class="btn small alt adm-passport-view" data-path="'+esc(a.passport_path)+'">View</button>':"")+"</td><td>"+esc(a.status)+"</td></tr>";}).join("")+"</tbody></table></div>"+pagerHtml("admissions-admin",appRows.length);
+      pagerBind(el,"admissions-admin",renderApps);
       el.querySelectorAll(".adm-passport-view").forEach(function(btn){
         btn.addEventListener("click",function(){
           sb.storage.from("student-documents").createSignedUrl(btn.getAttribute("data-path"),600).then(function(r2){
@@ -3826,6 +4105,9 @@ function portalPage(section){
           });
         });
       });
+    };
+    sb.from("admission_applications").select("*").order("created_at",{ascending:false}).limit(1000).then(function(r){
+      appRows=r.data||[]; renderApps();
     });
     return;
   }
@@ -3840,14 +4122,18 @@ function portalPage(section){
   if(section==="classes"){
     portalChrome(section,'<h2 class="sans">'+"Classes and Subjects"+'</h2><div id="list">'+emptyBox("Loading...")+"</div>"+
       '<p class="sans">Full create and edit screens for this module are in the next build phase. Records already in the database are listed here.</p>');
-    var table="classes";
-    var q=sb.from(table).select("*").limit(100);
-    q.then(function(r){
-      var el=document.getElementById("list");
-      if(r.error||!r.data||!r.data.length){el.innerHTML=emptyBox("No records yet.");return;}
-      var cols=Object.keys(r.data[0]).slice(0,6);
+    var table="classes", classRows=[];
+    pagerReset("classes-list");
+    var renderClassRows=function(){
+      var el=document.getElementById("list"); if(!el) return;
+      if(!classRows.length){el.innerHTML=emptyBox("No records yet.");return;}
+      var cols=Object.keys(classRows[0]).slice(0,6);
       el.innerHTML='<div class="tablewrap"><table><thead><tr>'+cols.map(function(c){return "<th>"+esc(c)+"</th>";}).join("")+"</tr></thead><tbody>"+
-        r.data.map(function(row){return "<tr>"+cols.map(function(c){return "<td>"+esc(row[c])+"</td>";}).join("")+"</tr>";}).join("")+"</tbody></table></div>";
+        pagerSlice("classes-list",classRows).map(function(row){return "<tr>"+cols.map(function(c){return "<td>"+esc(row[c])+"</td>";}).join("")+"</tr>";}).join("")+"</tbody></table></div>"+pagerHtml("classes-list",classRows.length);
+      pagerBind(el,"classes-list",renderClassRows);
+    };
+    sb.from(table).select("*").limit(1000).then(function(r){
+      classRows=(r.error?[]:r.data)||[]; renderClassRows();
     });
     return;
   }
@@ -3864,6 +4150,26 @@ function portalPage(section){
   if(section==="subject-registration") return pageSubjectRegistration();
   if(section==="subjects-registered") return pageSubjectsRegistered();
   if(section==="settings"&&isAdmin()) return pageSchoolSettings();
+  if(section==="audit"&&isSuper()){
+    portalChrome(section,'<h2 class="sans">Audit Logs</h2><div id="audit-list">'+emptyBox("Loading...")+"</div>");
+    var auditRows=[]; pagerReset("audit-logs");
+    var renderAudit=function(){
+      var el=document.getElementById("audit-list"); if(!el) return;
+      if(!auditRows.length){el.innerHTML=emptyBox("No audit activity yet.");return;}
+      el.innerHTML='<div class="tablewrap"><table><thead><tr><th>Date</th><th>Action</th><th>Entity</th><th>Reference</th></tr></thead><tbody>'+
+        pagerSlice("audit-logs",auditRows).map(function(a){
+          return "<tr><td>"+esc((a.created_at||"").replace("T"," ").slice(0,16))+"</td><td>"+esc(a.action)+"</td><td>"+esc(a.entity||"")+"</td><td>"+esc(a.entity_id||"")+"</td></tr>";
+        }).join("")+"</tbody></table></div>"+pagerHtml("audit-logs",auditRows.length);
+      pagerBind(el,"audit-logs",renderAudit);
+    };
+    sb.from("audit_logs").select("id,action,entity,entity_id,created_at")
+      .order("created_at",{ascending:false}).limit(1000).then(function(r){
+        var el=document.getElementById("audit-list"); if(!el) return;
+        if(r.error){el.innerHTML=emptyBox("Audit logs could not be loaded.");return;}
+        auditRows=r.data||[]; renderAudit();
+      });
+    return;
+  }
   // Remaining sections: honest placeholder, data model already in SQL.
   var titles={"attendance":"Attendance","results-admin":"Results Administration","content":"Website Content","my-classes":"My Classes","scores":"Enter Scores","timetable":"Timetable","my-attendance":"Attendance","settings":"School Settings","audit":"Audit Logs"};
   portalChrome(section,'<h2 class="sans">'+esc(titles[section]||section)+'</h2>'+
@@ -3947,12 +4253,12 @@ function pageReviewsAdmin(){
   portalChrome("reviews-admin",'<h2 class="sans">Parent Reviews</h2>'+
     '<p class="sans">Reviews parents publish on the homepage. Hide one to take it off the homepage without deleting it.</p>'+
     '<div id="reviews-admin-list">'+emptyBox("Loading...")+'</div>');
-  function load(){
-    sb.from("parent_reviews").select("*").order("created_at",{ascending:false}).limit(100).then(function(r){
+  var reviewRows=[];
+  pagerReset("reviews-admin");
+  function renderReviews(){
       var el=document.getElementById("reviews-admin-list"); if(!el) return;
-      if(r.error){el.innerHTML=emptyBox("Parent reviews are being set up. Run migration 004_parent_reviews.sql, then reload.");return;}
-      if(!r.data||!r.data.length){el.innerHTML=emptyBox("No parent reviews yet.");return;}
-      el.innerHTML=r.data.map(function(rev){
+      if(!reviewRows.length){el.innerHTML=emptyBox("No parent reviews yet.");return;}
+      el.innerHTML=pagerSlice("reviews-admin",reviewRows).map(function(rev){
         return '<article class="card" style="margin-bottom:.8rem"><div class="review-person">'+
           avatarHtml(rev.avatar_url,rev.reviewer_name)+
           '<span><b>'+esc(rev.reviewer_name||"QRC Parent")+'</b><small>Parent · '+esc(rev.status)+' · '+esc((rev.created_at||"").slice(0,10))+'</small></span></div>'+
@@ -3960,7 +4266,8 @@ function pageReviewsAdmin(){
           '<p style="display:flex;gap:.6rem;flex-wrap:wrap;margin-bottom:0">'+
           '<button class="btn small" data-rev-toggle="'+esc(rev.id)+'" data-rev-status="'+esc(rev.status)+'">'+(rev.status==="published"?"Hide":"Publish")+'</button>'+
           '<button class="btn small alt" data-rev-del="'+esc(rev.id)+'">Delete</button></p></article>';
-      }).join("");
+      }).join("")+pagerHtml("reviews-admin",reviewRows.length);
+      pagerBind(el,"reviews-admin",renderReviews);
       Array.prototype.forEach.call(el.querySelectorAll("[data-rev-toggle]"),function(b){
         b.addEventListener("click",function(){
           var next=b.getAttribute("data-rev-status")==="published"?"hidden":"published";
@@ -3973,24 +4280,31 @@ function pageReviewsAdmin(){
           sb.from("parent_reviews").delete().eq("id",b.getAttribute("data-rev-del")).then(load);
         });
       });
+  }
+  function load(){
+    sb.from("parent_reviews").select("*").order("created_at",{ascending:false}).limit(1000).then(function(r){
+      var el=document.getElementById("reviews-admin-list"); if(!el) return;
+      if(r.error){el.innerHTML=emptyBox("Parent reviews are being set up. Run migration 004_parent_reviews.sql, then reload.");return;}
+      reviewRows=r.data||[]; renderReviews();
     });
   }
   load();
 }
 
 function loadAnnouncements(id,adminMode){
-  var q=sb.from("announcements").select("id,title,body,audience,status,created_at").order("created_at",{ascending:false}).limit(50);
-  if(!adminMode) q=q.eq("status","published");
-  q.then(function(r){
+  var key="announcements-"+id;
+  pagerReset(key);
+  var rows=[];
+  function renderAnnouncements(){
     var el=document.getElementById(id); if(!el) return;
-    if(r.error){el.innerHTML=emptyBox("Announcements could not be loaded.");return;}
-    if(!r.data||!r.data.length){el.innerHTML=emptyBox("No announcements yet.");return;}
-    el.innerHTML=r.data.map(function(a){
+    if(!rows.length){el.innerHTML=emptyBox("No announcements yet.");return;}
+    el.innerHTML=pagerSlice(key,rows).map(function(a){
       return '<article class="card" style="margin-bottom:.8rem"><span class="tag rose">'+esc(a.audience)+'</span>'+(adminMode?' <span class="tag">'+esc(a.status)+'</span>':"")+'<h3>'+esc(a.title)+'</h3><p>'+esc(a.body)+'</p><small>'+esc((a.created_at||"").slice(0,10))+"</small>"+
       (adminMode?'<p style="display:flex;gap:.6rem;flex-wrap:wrap;margin-bottom:0"><button class="btn small" data-ann-edit="'+esc(a.id)+'">Edit</button><button class="btn small alt" data-ann-del="'+esc(a.id)+'">Delete</button></p>':"")+"</article>";
-    }).join("");
+    }).join("")+pagerHtml(key,rows.length);
+    pagerBind(el,key,renderAnnouncements);
     if(adminMode){
-      var byId={}; r.data.forEach(function(a){byId[a.id]=a;});
+      var byId={}; rows.forEach(function(a){byId[a.id]=a;});
       Array.prototype.forEach.call(el.querySelectorAll("[data-ann-edit]"),function(b){
         b.addEventListener("click",function(){
           var a=byId[b.getAttribute("data-ann-edit")]; if(!a) return;
@@ -4017,6 +4331,13 @@ function loadAnnouncements(id,adminMode){
         });
       });
     }
+  }
+  var q=sb.from("announcements").select("id,title,body,audience,status,created_at").order("created_at",{ascending:false}).limit(1000);
+  if(!adminMode) q=q.eq("status","published");
+  q.then(function(r){
+    var el=document.getElementById(id); if(!el) return;
+    if(r.error){el.innerHTML=emptyBox("Announcements could not be loaded.");return;}
+    rows=r.data||[]; renderAnnouncements();
   });
 }
 function toLocalInput(iso){
@@ -4037,18 +4358,18 @@ function pageEventsAdmin(){
     '<p style="display:flex;gap:.6rem;flex-wrap:wrap"><button class="btn" id="ev-submit">Add Event</button><button class="btn alt" type="button" id="ev-cancel" style="display:none">Cancel edit</button></p></form></div>'+
     '<div id="ev-list" style="margin-top:1rem">'+emptyBox("Loading...")+"</div>");
   function resetEv(){document.getElementById("ev-form").reset();document.getElementById("ev-id").value="";document.getElementById("ev-public").checked=true;document.getElementById("ev-form-title").textContent="New Event";document.getElementById("ev-submit").textContent="Add Event";document.getElementById("ev-cancel").style.display="none";}
-  function loadEvents(){
-    sb.from("events").select("id,title,description,starts_at,ends_at,venue,is_public,created_at").order("starts_at",{ascending:true}).limit(100)
-    .then(function(r){
+  var eventRows=[];
+  pagerReset("events-admin");
+  function renderEvents(){
       var el=document.getElementById("ev-list"); if(!el) return;
-      if(r.error){el.innerHTML=emptyBox("Events could not be loaded.");return;}
-      if(!r.data||!r.data.length){el.innerHTML=emptyBox("No events yet.");return;}
-      el.innerHTML=r.data.map(function(ev){
+      if(!eventRows.length){el.innerHTML=emptyBox("No events yet.");return;}
+      el.innerHTML=pagerSlice("events-admin",eventRows).map(function(ev){
         var when=ev.starts_at?new Date(ev.starts_at).toLocaleString("en-NG",{dateStyle:"medium",timeStyle:"short"}):"";
         return '<article class="card" style="margin-bottom:.8rem"><span class="tag">'+esc(when)+'</span>'+(ev.is_public?' <span class="tag rose">Public</span>':' <span class="tag">Hidden</span>')+'<h3>'+esc(ev.title)+'</h3><p>'+esc(ev.description||"")+'</p><small>'+esc(ev.venue||"")+'</small>'+
         '<p style="display:flex;gap:.6rem;flex-wrap:wrap;margin-bottom:0"><button class="btn small" data-ev-edit="'+esc(ev.id)+'">Edit</button><button class="btn small alt" data-ev-del="'+esc(ev.id)+'">Delete</button></p></article>';
-      }).join("");
-      var byId={}; r.data.forEach(function(ev){byId[ev.id]=ev;});
+      }).join("")+pagerHtml("events-admin",eventRows.length);
+      pagerBind(el,"events-admin",renderEvents);
+      var byId={}; eventRows.forEach(function(ev){byId[ev.id]=ev;});
       Array.prototype.forEach.call(el.querySelectorAll("[data-ev-edit]"),function(b){
         b.addEventListener("click",function(){
           var ev=byId[b.getAttribute("data-ev-edit")]; if(!ev) return;
@@ -4074,6 +4395,13 @@ function pageEventsAdmin(){
           });
         });
       });
+  }
+  function loadEvents(){
+    sb.from("events").select("id,title,description,starts_at,ends_at,venue,is_public,created_at").order("starts_at",{ascending:true}).limit(1000)
+    .then(function(r){
+      var el=document.getElementById("ev-list"); if(!el) return;
+      if(r.error){el.innerHTML=emptyBox("Events could not be loaded.");return;}
+      eventRows=r.data||[]; renderEvents();
     });
   }
   document.getElementById("ev-cancel").addEventListener("click",resetEv);
@@ -4104,6 +4432,7 @@ function pageAdmins(){
   '<div class="card"><h3>Make Admin</h3><p>Choose a registered user by email to give them the admin role.</p><div id="adm-msg"></div>'+
   '<form id="grant-form"><label>Search users<input id="grant-search" type="search" placeholder="Type a name or email to filter"></label>'+
   '<label>User email<select id="grant-email" required><option value="">Loading users...</option></select></label>'+
+  '<p class="subject-pager-note" id="grant-users-note"></p>'+
   '<p><button class="btn" type="submit" id="grant-btn">Make Admin</button></p></form></div>'+
   '<div class="card"><h3>Create Admin Account</h3><p>Create a new admin login, then send the email and temporary password to the person. They should change the password after their first sign in.</p><div id="create-msg"></div>'+
   '<form id="create-form"><label>Full name<input id="create-name" required autocomplete="name"></label>'+
@@ -4112,19 +4441,19 @@ function pageAdmins(){
   '<p><button class="btn alt" type="button" id="create-gen">Generate Password</button> '+
   '<button class="btn" type="submit" id="create-btn">Create Admin Account</button></p></form>'+
   '<div id="create-out"></div></div>');
-  var allUsers=[];
+  var allUsers=[], adminRows=[], selectedGrantEmail="";
+  pagerReset("admin-accounts");
   function setupNote(el){
     el.innerHTML='<div class="msg err">Admin accounts by email need the latest update (migration 011) run in Supabase first. Run qrc-admin-accounts.sql in the SQL Editor, then refresh this page.</div>';
   }
   function roleLabel(r){return r==="super_admin"?"Super Admin":"Admin";}
-  function refresh(){
-    sb.rpc("list_admin_accounts").then(function(r){
+  function renderAdmins(){
       var el=document.getElementById("admin-list"); if(!el)return;
-      if(r.error){setupNote(el);return;}
-      if(!r.data||!r.data.length){el.innerHTML=emptyBox("No admins found.");return;}
+      if(!adminRows.length){el.innerHTML=emptyBox("No admins found.");return;}
       el.innerHTML='<div class="tablewrap"><table><thead><tr><th>Email</th><th>Name</th><th>Role</th><th>Since</th><th></th></tr></thead><tbody>'+
-      r.data.map(function(x){return "<tr><td>"+esc(x.email)+"</td><td>"+esc(x.full_name||"")+"</td><td>"+esc(roleLabel(x.role))+"</td><td>"+esc((x.created_at||"").slice(0,10))+"</td><td>"+
-        (x.role==="admin"?'<button class="btn small alt" data-revoke="'+esc(x.email)+'">Remove Admin</button>':"")+"</td></tr>";}).join("")+"</tbody></table></div>";
+      pagerSlice("admin-accounts",adminRows).map(function(x){return "<tr><td>"+esc(x.email)+"</td><td>"+esc(x.full_name||"")+"</td><td>"+esc(roleLabel(x.role))+"</td><td>"+esc((x.created_at||"").slice(0,10))+"</td><td>"+
+        (x.role==="admin"?'<button class="btn small alt" data-revoke="'+esc(x.email)+'">Remove Admin</button>':"")+"</td></tr>";}).join("")+"</tbody></table></div>"+pagerHtml("admin-accounts",adminRows.length);
+      pagerBind(el,"admin-accounts",renderAdmins);
       Array.prototype.forEach.call(el.querySelectorAll("[data-revoke]"),function(b){
         b.addEventListener("click",function(){
           var email=b.getAttribute("data-revoke");
@@ -4136,6 +4465,12 @@ function pageAdmins(){
           });
         });
       });
+  }
+  function refresh(){
+    sb.rpc("list_admin_accounts").then(function(r){
+      var el=document.getElementById("admin-list"); if(!el)return;
+      if(r.error){setupNote(el);return;}
+      adminRows=r.data||[]; renderAdmins();
     });
   }
   function renderUserOptions(){
@@ -4146,11 +4481,20 @@ function pageAdmins(){
       if(roles.indexOf("admin")>=0||roles.indexOf("super_admin")>=0) return false;
       return !q||(u.email+" "+(u.full_name||"")).toLowerCase().indexOf(q)>=0;
     });
-    sel.innerHTML=list.length?'<option value="">Select user email</option>'+list.map(function(u){
+    var shown=list.slice(0,PAGE_SIZE);
+    var selected=list.filter(function(u){return u.email===selectedGrantEmail;})[0];
+    if(selected&&shown.indexOf(selected)<0)
+      shown=[selected].concat(shown.slice(0,PAGE_SIZE-1));
+    sel.innerHTML=list.length?'<option value="">Select user email</option>'+shown.map(function(u){
       var roles=(u.roles||[]).join(", ");
       return '<option value="'+esc(u.email)+'">'+esc(u.email)+
         (u.full_name?" - "+esc(u.full_name):"")+(roles?" ("+esc(roles)+")":"")+"</option>";
     }).join(""):'<option value="">No matching users who are not already admin</option>';
+    sel.value=selectedGrantEmail||"";
+    var note=document.getElementById("grant-users-note");
+    if(note) note.textContent=list.length>PAGE_SIZE
+      ? "Showing "+shown.length+" of "+list.length+" users. Search by name or email to find the rest."
+      : "";
   }
   function loadUsers(){
     sb.rpc("list_users_for_admin").then(function(r){
@@ -4161,6 +4505,9 @@ function pageAdmins(){
   }
   refresh(); loadUsers();
   document.getElementById("grant-search").addEventListener("input",renderUserOptions);
+  document.getElementById("grant-email").addEventListener("change",function(){
+    selectedGrantEmail=this.value||"";
+  });
   document.getElementById("grant-form").addEventListener("submit",function(e){
     e.preventDefault();
     var email=val("grant-email"), msg=document.getElementById("adm-msg"),
@@ -4260,7 +4607,9 @@ function resultCodeSessionOptions(sel){
     return '<option'+(s===sel?" selected":"")+'>'+esc(s)+"</option>";}).join("");
 }
 function pageCodes(){
-  var lastBatch=null; /* plain codes live in memory only, never stored */
+  var lastBatch=null, batchRows=[], codeRows=[];
+  pagerReset("code-batches"); pagerReset("code-list");
+  /* plain codes live in memory only, never stored */
   portalChrome("codes",'<h2 class="sans">Result-Checking Codes</h2>'+
   '<div class="card"><h3>Generate Codes</h3><div id="code-msg"></div><form id="code-form">'+
   '<div class="dash-filters">'+
@@ -4336,14 +4685,13 @@ function pageCodes(){
       }
     });
   }
-  function refreshBatches(){
-    sb.rpc("list_result_code_batches").then(function(r){
+  function renderBatches(){
       var el=document.getElementById("code-batches"); if(!el) return;
-      if(r.error){el.innerHTML=emptyBox("Batch summary will appear after the latest update (migration 009) is run.");return;}
-      if(!r.data||!r.data.length){el.innerHTML=emptyBox("No code batches generated yet.");return;}
+      if(!batchRows.length){el.innerHTML=emptyBox("No code batches generated yet.");return;}
       el.innerHTML='<div class="tablewrap"><table><thead><tr><th>Generated</th><th>Session</th><th>Term</th><th>Total</th><th>Unused</th><th>Used</th><th>Revoked</th><th></th></tr></thead><tbody>'+
-      r.data.map(function(b){return "<tr><td>"+esc((b.created_at||"").slice(0,10))+"</td><td>"+esc(b.session_name)+"</td><td>"+esc(b.term_name)+"</td><td>"+b.total+"</td><td>"+b.unused+"</td><td>"+b.redeemed+"</td><td>"+b.revoked+"</td><td>"+
-        (Number(b.unused)>0?'<button class="btn small alt" data-revoke-batch="'+esc(b.batch_id)+'">Revoke Unused</button>':"")+"</td></tr>";}).join("")+"</tbody></table></div>";
+      pagerSlice("code-batches",batchRows).map(function(b){return "<tr><td>"+esc((b.created_at||"").slice(0,10))+"</td><td>"+esc(b.session_name)+"</td><td>"+esc(b.term_name)+"</td><td>"+b.total+"</td><td>"+b.unused+"</td><td>"+b.redeemed+"</td><td>"+b.revoked+"</td><td>"+
+        (Number(b.unused)>0?'<button class="btn small alt" data-revoke-batch="'+esc(b.batch_id)+'">Revoke Unused</button>':"")+"</td></tr>";}).join("")+"</tbody></table></div>"+pagerHtml("code-batches",batchRows.length);
+      pagerBind(el,"code-batches",renderBatches);
       Array.prototype.forEach.call(el.querySelectorAll("[data-revoke-batch]"),function(btn){
         btn.addEventListener("click",function(){
           if(!confirm("Revoke every unused code in this batch? They will stop working immediately."))return;
@@ -4352,14 +4700,23 @@ function pageCodes(){
           });
         });
       });
+  }
+  function refreshBatches(){
+    sb.rpc("list_result_code_batches").then(function(r){
+      var el=document.getElementById("code-batches"); if(!el) return;
+      if(r.error){el.innerHTML=emptyBox("Batch summary will appear after the latest update (migration 009) is run.");return;}
+      batchRows=r.data||[]; renderBatches();
     });
   }
   function renderList(rows){
+    if(rows) codeRows=rows;
+    rows=codeRows;
     var el=document.getElementById("code-list"); if(!el) return;
     if(!rows||!rows.length){el.innerHTML=emptyBox("No codes generated yet.");return;}
     el.innerHTML='<div class="tablewrap"><table><thead><tr><th>Admission No</th><th>Session</th><th>Term</th><th>Uses</th><th>Status</th><th>Generated</th><th></th></tr></thead><tbody>'+
-    rows.map(function(c){return "<tr><td>"+esc(c.admission_number||"Any student")+"</td><td>"+esc(c.session_name)+"</td><td>"+esc(c.term_name)+"</td><td>"+c.used_count+"/"+c.max_uses+"</td><td>"+esc(c.status)+"</td><td>"+esc((c.created_at||"").slice(0,10))+"</td><td>"+
-      (c.status==="unused"?'<button class="btn small alt" data-revoke-code="'+c.id+'">Revoke</button>':"")+"</td></tr>";}).join("")+"</tbody></table></div>";
+    pagerSlice("code-list",rows).map(function(c){return "<tr><td>"+esc(c.admission_number||"Any student")+"</td><td>"+esc(c.session_name)+"</td><td>"+esc(c.term_name)+"</td><td>"+c.used_count+"/"+c.max_uses+"</td><td>"+esc(c.status)+"</td><td>"+esc((c.created_at||"").slice(0,10))+"</td><td>"+
+      (c.status==="unused"?'<button class="btn small alt" data-revoke-code="'+c.id+'">Revoke</button>':"")+"</td></tr>";}).join("")+"</tbody></table></div>"+pagerHtml("code-list",rows.length);
+    pagerBind(el,"code-list",function(){renderList();});
     Array.prototype.forEach.call(el.querySelectorAll("[data-revoke-code]"),function(b){
       b.addEventListener("click",function(){
         if(!confirm("Revoke this code? It will stop working immediately."))return;
@@ -4370,12 +4727,12 @@ function pageCodes(){
   function refreshList(){
     sb.from("result_access_codes")
     .select("id,admission_number,session_name,term_name,max_uses,used_count,status,batch_id,created_at")
-    .order("created_at",{ascending:false}).limit(100).then(function(r){
+    .order("created_at",{ascending:false}).limit(1000).then(function(r){
       if(r.error){
         /* Migration 009 not run yet: fall back to the old columns. */
         sb.from("result_access_codes")
         .select("id,admission_number,session_name,term_name,max_uses,used_count,status,created_at")
-        .order("created_at",{ascending:false}).limit(100).then(function(r2){renderList(r2.data);});
+        .order("created_at",{ascending:false}).limit(1000).then(function(r2){renderList(r2.data);});
         return;
       }
       renderList(r.data);

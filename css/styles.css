@@ -1227,3 +1227,17 @@ input[type="checkbox"],input[type="radio"]{width:20px;height:20px;accent-color:#
   .result-table-wrap .tablewrap{overflow:visible}
   .result-sheet .tablewrap>table{min-width:0;width:100%}
 }
+
+/* Pagination controls: max 8 items per listing page */
+.pager{display:flex;align-items:center;justify-content:center;gap:.7rem;flex-wrap:wrap;margin:1rem 0 .25rem;font-family:var(--sans)}
+.pager-btn{min-height:44px;white-space:nowrap}
+.pager-btn:disabled{opacity:.45;cursor:not-allowed}
+.pager-info{font-weight:700;color:var(--heading);text-align:center}
+.pager-total{color:var(--muted);font-weight:400}
+.subject-pager-note{margin:.8rem 0 0;color:var(--muted);font-family:var(--sans);font-size:.92rem}
+@media(max-width:560px){
+  .pager{gap:.45rem;flex-wrap:nowrap}
+  .pager-btn{flex:1 1 0;padding-left:.5rem;padding-right:.5rem}
+  .pager-info{flex:1.2 1 0;font-size:.92rem}
+  .pager-total{display:block;font-size:.82rem}
+}
