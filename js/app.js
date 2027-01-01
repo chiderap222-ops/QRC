@@ -3165,7 +3165,10 @@ function pageCodes(){
     sb.rpc("generate_result_codes",{p_session:session,p_term:term,p_count:count}).then(function(r){
       btn.disabled=false;
       if(r.error||!r.data||!r.data.codes){
-        msg.innerHTML='<div class="msg err">Code generation failed. Only the Super Admin can generate codes, and the latest update (migration 009) must be run first.</div>';return;
+        /* Show the real database error instead of guessing: the old
+           generic message hid the actual cause (migration 010). */
+        var why=(r.error&&r.error.message)?r.error.message:"no codes were returned";
+        msg.innerHTML='<div class="msg err">Code generation failed: '+esc(why)+'</div>';return;
       }
       msg.innerHTML="";
       lastBatch={batch_id:r.data.batch_id,session_name:r.data.session_name||session,
