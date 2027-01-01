@@ -194,14 +194,104 @@ function pageContact(){
   '<div class="card"><h3>Online</h3><p><a href="'+SCHOOL.facebook+'" target="_blank" rel="noopener">School Facebook page</a><br>Email and office hours to be supplied by the school.</p></div>'+
   '</div></section>');
 }
+/* Homepage carousels (Latest Announcements auto-moving right to left,
+   Upcoming Events swipe/drag scroll-snap). Scoped to #home-news and
+   #home-events only; News, Events and Academics pages keep the grid. */
+function carouselTone(i){return i%2===0?"is-wine":"is-white";}
+function announcementCard(n,i,hidden){
+  return '<article class="card carousel-card '+carouselTone(i)+'"'+(hidden?' aria-hidden="true"':"")+'>'+
+    '<span class="tag rose">'+esc(n.category||"Announcement")+'</span><h3>'+esc(n.title)+'</h3>'+
+    '<p>'+esc((n.body||"").slice(0,220))+'</p>'+
+    '<small class="carousel-meta">'+esc((n.published_at||n.created_at||"").slice(0,10))+'</small></article>';
+}
+function homeAnnouncementsHtml(rows){
+  /* Repeat the set inside each half so a half is always wide enough to
+     fill the screen and has an even card count (alternating wine/white
+     then lines up at the loop seam). The track is two identical halves,
+     so translating it by -50% loops seamlessly right to left. */
+  var repeats=1;
+  while((rows.length*repeats)%2!==0||rows.length*repeats<4) repeats++;
+  var halfCount=rows.length*repeats, half="";
+  for(var p=0;p<halfCount;p++) half+=announcementCard(rows[p%rows.length],p,p>=rows.length);
+  var duration=Math.max(26,halfCount*7);
+  return '<div class="ann-carousel" role="region" aria-roledescription="carousel" aria-label="Latest announcements" tabindex="0">'+
+    '<div class="ann-track" style="animation-duration:'+duration+'s">'+
+    '<div class="ann-half">'+half+'</div>'+
+    '<div class="ann-half" aria-hidden="true">'+half+'</div>'+
+    '</div></div>';
+}
+function setupAnnCarouselPause(root){
+  var box=root.querySelector(".ann-carousel");
+  if(!box) return;
+  ["pointerdown","touchstart"].forEach(function(t){
+    box.addEventListener(t,function(){box.classList.add("paused");},{passive:true});
+  });
+  ["pointerup","pointercancel","pointerleave","touchend","touchcancel"].forEach(function(t){
+    box.addEventListener(t,function(){box.classList.remove("paused");},{passive:true});
+  });
+}
+function eventCard(ev,i){
+  var d=new Date(ev.starts_at), valid=!isNaN(d.getTime());
+  var badge=valid
+    ? '<span class="event-date"><b>'+esc(d.toLocaleDateString("en-GB",{day:"numeric",timeZone:"Africa/Lagos"}))+'</b><span>'+esc(d.toLocaleDateString("en-GB",{month:"short",timeZone:"Africa/Lagos"}))+'</span></span>'
+    : '<span class="event-date"><b>'+esc((ev.starts_at||"").slice(8,10)||"--")+'</b><span>'+esc((ev.starts_at||"").slice(0,7))+'</span></span>';
+  var when=valid
+    ? d.toLocaleDateString("en-GB",{weekday:"short",day:"numeric",month:"short",year:"numeric",timeZone:"Africa/Lagos"})+
+      " · "+d.toLocaleTimeString("en-GB",{hour:"numeric",minute:"2-digit",timeZone:"Africa/Lagos"})
+    : (ev.starts_at||"").slice(0,10);
+  return '<article class="card carousel-card event-card '+carouselTone(i)+'">'+badge+
+    '<h3>'+esc(ev.title)+'</h3><p>'+esc((ev.description||"").slice(0,220))+'</p>'+
+    '<small class="carousel-meta">'+esc(when)+(ev.venue?'<br>'+esc(ev.venue):"")+'</small></article>';
+}
+function homeEventsHtml(rows){
+  return '<div class="events-carousel-wrap">'+
+    '<div class="events-controls">'+
+    '<button type="button" class="events-arrow" data-events-prev aria-label="Previous events">&#8249;</button>'+
+    '<button type="button" class="events-arrow" data-events-next aria-label="Next events">&#8250;</button>'+
+    '</div>'+
+    '<div class="events-carousel" role="region" aria-roledescription="carousel" aria-label="Upcoming events, slide sideways to see more" tabindex="0">'+
+    '<div class="events-track">'+rows.map(eventCard).join("")+'</div>'+
+    '</div></div>';
+}
+function setupEventsCarousel(root){
+  var scroller=root.querySelector(".events-carousel");
+  if(!scroller) return;
+  var reduced=window.matchMedia&&window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  function step(dir){
+    var card=scroller.querySelector(".event-card");
+    var amount=card?card.getBoundingClientRect().width+20:320;
+    scroller.scrollBy({left:dir*amount,behavior:reduced?"auto":"smooth"});
+  }
+  var prev=root.querySelector("[data-events-prev]"), next=root.querySelector("[data-events-next]");
+  if(prev) prev.addEventListener("click",function(){step(-1);});
+  if(next) next.addEventListener("click",function(){step(1);});
+  /* Mouse drag to slide (touch uses native swipe scrolling). */
+  var dragging=false,startX=0,startScroll=0;
+  scroller.addEventListener("pointerdown",function(e){
+    if(e.pointerType!=="mouse") return;
+    dragging=true;startX=e.clientX;startScroll=scroller.scrollLeft;
+    scroller.classList.add("dragging");
+    if(scroller.setPointerCapture) scroller.setPointerCapture(e.pointerId);
+  });
+  scroller.addEventListener("pointermove",function(e){
+    if(!dragging) return;
+    scroller.scrollLeft=startScroll-(e.clientX-startX);
+  });
+  ["pointerup","pointercancel"].forEach(function(t){
+    scroller.addEventListener(t,function(){dragging=false;scroller.classList.remove("dragging");});
+  });
+}
 function loadPublicLists(){
   if(!configured) return;
   function showPublicNews(rows){
     if(!rows||!rows.length) return false;
-    var html='<div class="grid">'+rows.map(function(n){
+    var grid='<div class="grid">'+rows.map(function(n){
       return '<article class="card"><span class="tag rose">'+esc(n.category||"Announcement")+'</span><h3>'+esc(n.title)+'</h3><p>'+esc((n.body||"").slice(0,220))+'</p><small>'+esc((n.published_at||n.created_at||"").slice(0,10))+'</small></article>';
     }).join("")+"</div>";
-    ["home-news","news-list"].forEach(function(id){var el=document.getElementById(id);if(el)el.innerHTML=html;});
+    var home=document.getElementById("home-news");
+    if(home){home.innerHTML=homeAnnouncementsHtml(rows);setupAnnCarouselPause(home);}
+    var list=document.getElementById("news-list");
+    if(list) list.innerHTML=grid;
     return true;
   }
   sb.from("announcements").select("title,body,created_at").eq("status","published").eq("audience","all").order("created_at",{ascending:false}).limit(10)
@@ -213,10 +303,12 @@ function loadPublicLists(){
   sb.from("events").select("title,description,starts_at,venue").eq("is_public",true).gte("starts_at",new Date().toISOString()).order("starts_at").limit(10)
   .then(function(r){
     if(!r.data||!r.data.length) return;
-    var html='<div class="grid">'+r.data.map(function(ev){
+    var grid='<div class="grid">'+r.data.map(function(ev){
       return '<article class="card"><span class="tag">'+esc((ev.starts_at||"").slice(0,10))+'</span><h3>'+esc(ev.title)+'</h3><p>'+esc(ev.description||"")+'</p><small>'+esc(ev.venue||"")+'</small></article>';
     }).join("")+"</div>";
-    ["home-events","events-list","acad-events"].forEach(function(id){var el=document.getElementById(id);if(el)el.innerHTML=html;});
+    var home=document.getElementById("home-events");
+    if(home){home.innerHTML=homeEventsHtml(r.data);setupEventsCarousel(home);}
+    ["events-list","acad-events"].forEach(function(id){var el=document.getElementById(id);if(el)el.innerHTML=grid;});
   });
 }
 

@@ -405,3 +405,80 @@ header.site{position:sticky!important;top:0!important;z-index:70!important}
 @media (prefers-reduced-motion:reduce){
   .highlight-grid>.card.reveal-init{opacity:1!important;transform:none!important;transition:none!important}
 }
+
+/* Homepage carousels: Latest Announcements auto-move right to left;
+   Upcoming Events slide by swipe/drag/arrows. Homepage only
+   (#home-news / #home-events); other pages keep the plain grid.
+   Cards alternate school wine / white like the highlight cards. */
+#home-news,#home-events{max-width:100%}
+.carousel-card{
+  display:flex;flex-direction:column;align-items:flex-start;
+  flex:0 0 clamp(280px,85vw,340px);max-width:340px;box-sizing:border-box;
+}
+.carousel-card p{margin:.4rem 0 1rem}
+.carousel-card .carousel-meta{margin-top:auto;font-family:var(--sans);font-size:.85rem;opacity:.85}
+.carousel-card.is-wine{
+  background:#7a1230;border-color:#7a1230;color:#fff;
+  box-shadow:0 10px 28px rgba(122,18,48,.28);
+}
+.carousel-card.is-wine h3{color:#fff}
+.carousel-card.is-wine p{color:rgba(255,255,255,.92)}
+.carousel-card.is-wine .tag,
+.carousel-card.is-wine .tag.rose{background:rgba(255,255,255,.18);color:#fff}
+.carousel-card.is-white{background:#fff}
+
+/* Announcements: seamless right-to-left marquee of two identical halves */
+.ann-carousel{
+  overflow:hidden;max-width:100%;padding:.6rem 0 1.1rem;
+  -webkit-mask-image:linear-gradient(90deg,transparent,#000 4%,#000 96%,transparent);
+  mask-image:linear-gradient(90deg,transparent,#000 4%,#000 96%,transparent);
+}
+@keyframes qrcAnnScroll{from{transform:translateX(0)}to{transform:translateX(-50%)}}
+.ann-track{
+  display:flex;width:max-content;max-width:none;
+  animation:qrcAnnScroll 32s linear infinite;will-change:transform;
+}
+.ann-half{display:flex;gap:1.25rem;padding-right:1.25rem;align-items:stretch;flex:none}
+.ann-carousel:hover .ann-track,
+.ann-carousel:focus-within .ann-track,
+.ann-carousel:active .ann-track,
+.ann-carousel.paused .ann-track{animation-play-state:paused}
+
+/* Events: swipe/drag scroll-snap carousel with arrows */
+.events-controls{display:flex;justify-content:flex-end;gap:.5rem;margin:0 0 .6rem}
+.events-arrow{
+  width:44px;height:44px;border-radius:50%;border:1px solid #7a1230;
+  background:#7a1230;color:#fff;font-size:1.5rem;line-height:1;cursor:pointer;
+  display:grid;place-items:center;padding:0 0 3px;
+}
+.events-arrow:hover{background:#4a0e1c}
+.events-carousel{
+  overflow-x:auto;overflow-y:hidden;max-width:100%;
+  scroll-snap-type:x mandatory;scroll-padding-left:.25rem;
+  scrollbar-width:none;-ms-overflow-style:none;
+  padding:.6rem .25rem 1.1rem;cursor:grab;
+  -webkit-overflow-scrolling:touch;overscroll-behavior-x:contain;
+}
+.events-carousel::-webkit-scrollbar{display:none}
+.events-carousel.dragging{cursor:grabbing;scroll-snap-type:none}
+.events-track{display:flex;gap:1.25rem;width:max-content;max-width:none;align-items:stretch}
+.event-card{flex-basis:clamp(270px,82vw,320px);scroll-snap-align:start}
+.event-date{
+  display:inline-flex;flex-direction:column;align-items:center;justify-content:center;
+  min-width:58px;padding:.45rem .6rem;border-radius:14px;margin-bottom:1rem;
+  background:#fce4ec;color:#7a1230;font-family:var(--sans);line-height:1.1;
+}
+.event-date b{font-size:1.45rem}
+.event-date span{font-size:.78rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
+.carousel-card.is-wine .event-date{background:rgba(255,255,255,.18);color:#fff}
+
+@media (prefers-reduced-motion:reduce){
+  /* No auto movement: announcements become a manual sideways scroll
+     showing each announcement once (duplicates hidden). */
+  .ann-carousel{overflow-x:auto;scrollbar-width:none;-webkit-mask-image:none;mask-image:none}
+  .ann-carousel::-webkit-scrollbar{display:none}
+  .ann-track{animation:none!important}
+  .ann-half[aria-hidden="true"],
+  .ann-half>.carousel-card[aria-hidden="true"]{display:none}
+  .events-carousel{scroll-behavior:auto}
+}
