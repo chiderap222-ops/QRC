@@ -339,3 +339,13 @@ footer.site a:hover{text-decoration:underline}
   }
   header.site .navwrap nav#mainnav.main>a.nav-portal:hover{background:var(--primary-dark);color:#fff!important}
 }
+@media(max-width:820px){
+  header.site .navwrap nav#mainnav.main>a.nav-portal,
+  header.site .navwrap nav#mainnav.main>a.nav-portal:hover,
+  header.site .navwrap nav#mainnav.main>a.nav-portal:focus,
+  header.site .navwrap nav#mainnav.main>a.nav-portal:active,
+  header.site .navwrap nav#mainnav.main>a.nav-portal.on{
+    background:#7a1230!important;background-color:#7a1230!important;
+    color:#fff!important;opacity:1!important;filter:none!important;
+  }
+}
