@@ -944,7 +944,7 @@ function pageResults(){
   '<p>Enter the admission number and the result-checking code issued by the school.</p><div id="res-msg"></div>'+
   '<form id="res-form"><label for="r-adm">Admission number</label><input id="r-adm" required autocomplete="off">'+
   '<label for="r-code">Result-checking code</label><input id="r-code" required autocomplete="off">'+
-  '<p><button class="btn" type="submit" id="r-btn">View Result</button></p></form><div id="res-out"></div></div>');
+  '<p><button class="btn" type="submit" id="r-btn">View Result</button></p>'+'<p class="sans">No PIN? Collect a result checker PIN from the school office or call <a href="tel:08100495070">08100495070</a></p></form><div id="res-out"></div></div>');
   document.getElementById("res-form").addEventListener("submit",function(e){
     e.preventDefault();
     var msg=document.getElementById("res-msg"), out=document.getElementById("res-out"), btn=document.getElementById("r-btn");
