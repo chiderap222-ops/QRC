@@ -39,7 +39,7 @@ function chrome(active, body){
   var links=NAV.map(function(n){return '<a href="#/'+n[0]+'" class="'+(active===n[0]?"on":"")+'">'+n[1]+"</a>";}).join("");
   app.innerHTML =
   '<div class="topbar"><span>'+esc(SCHOOL.place)+'</span><span><a href="tel:'+SCHOOL.phone.replace(/\s/g,"")+'">'+SCHOOL.phone+'</a> (to verify) · <a href="'+SCHOOL.facebook+'" target="_blank" rel="noopener">Facebook</a></span></div>'+
-  '<header class="site"><div class="navwrap"><img class="crest" src="'+(window.QRC_LOGO||"")+'" alt="QRC school crest">'+
+  '<header class="site"><div class="navwrap"><a href="#/" aria-label="QRC homepage" style="display:flex;flex:none"><img class="crest" src="'+(window.QRC_LOGO||"")+'" alt="QRC school crest"></a>'+
   '<div class="brand"><b>'+esc(SCHOOL.name)+'</b><span>Eziowelle · '+esc(SCHOOL.motto)+'</span></div>'+
   '<button class="hamburger" id="hamburger" aria-label="Open menu" aria-expanded="false" aria-controls="mainnav"><span></span><span></span><span></span></button>'+
   '<nav class="main" id="mainnav" aria-label="Main">'+links+'<a href="#/portal-gateway" class="btn small nav-portal">Portal</a></nav></div></header>'+
