@@ -997,3 +997,9 @@ header.site{position:sticky!important;top:0!important;z-index:70!important}
 .score-table input[type="number"]{width:92px;min-height:44px;text-align:center}
 .score-table td,.score-table th{vertical-align:middle}
 @media(max-width:520px){.score-table input[type="number"]{width:76px}}
+
+/* Teacher subject assign/unassign result page (reuses receipt card) */
+.assignment-result-failed .receipt-tick-circle{stroke:var(--bad)}
+.assignment-result-cross{stroke:var(--bad);stroke-dasharray:52;stroke-dashoffset:52}
+.assignment-result-error{text-align:left;margin:0 0 1.4rem;overflow-wrap:anywhere}
+.subject-success-check.assignment-result-x{background:var(--bad)}

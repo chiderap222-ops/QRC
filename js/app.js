@@ -2621,11 +2621,92 @@ function markSchemeOf(settings){
     exam:settings.exam_max!=null?Number(settings.exam_max):60
   };
 }
+
+/* Fresh result page after assigning/unassigning a subject to a
+   teacher, so success or failure is unmissable instead of a small
+   note at the top of the Teachers page. Details are kept in
+   sessionStorage so a refresh still shows them; a direct visit
+   with no recent attempt shows the same page without invented
+   details. */
+function showTeacherAssignmentResult(details){
+  try{ sessionStorage.setItem("qrc_last_teacher_assignment",JSON.stringify(details)); }catch(e){}
+  go("portal/subject-assigned");
+}
+function pageSubjectAssigned(){
+  var d=null;
+  try{ d=JSON.parse(sessionStorage.getItem("qrc_last_teacher_assignment")||"null"); }catch(e){ d=null; }
+  var status=(d&&d.status)||"success";
+  var failed=status==="failed"||status==="unassign-failed";
+  var titles={
+    "success":"Subject Assigned Successful",
+    "already":"Subject Already Assigned",
+    "failed":"Subject Assignment Failed",
+    "unassigned":"Subject Unassigned",
+    "unassign-failed":"Subject Unassign Failed"
+  };
+  var texts={
+    "success":"The subject(s) below have been assigned successfully. The teacher can now enter scores for them.",
+    "already":"Those subject(s) were already assigned to this teacher for that class, so nothing was changed.",
+    "failed":"The subject assignment was not saved. Please check the reason below, then go back to Teachers and try again.",
+    "unassigned":"The subject below has been unassigned successfully. The teacher will no longer enter scores for it.",
+    "unassign-failed":"The subject was not unassigned. Please check the reason below, then go back to Teachers and try again."
+  };
+  var subjects=(d&&Array.isArray(d.subjects))?d.subjects:[];
+  var already=(d&&Array.isArray(d.alreadyAssigned))?d.alreadyAssigned:[];
+  function row(label,value){
+    return value?'<div class="receipt-success-row"><span>'+esc(label)+'</span><b>'+esc(value)+'</b></div>':"";
+  }
+  function subjectList(heading,names,mark){
+    if(!names.length) return "";
+    return '<h3 class="sans subject-success-heading">'+esc(heading)+'</h3>'+
+      '<ul class="subject-success-list">'+names.map(function(name){
+        return '<li><span class="subject-success-check'+(mark==="x"?" assignment-result-x":"")+
+          '" aria-hidden="true">'+(mark==="x"?"&#10005;":"&#10003;")+'</span>'+esc(name)+'</li>';
+      }).join("")+'</ul>';
+  }
+  var details="";
+  if(d){
+    details='<div class="receipt-success-details">'+
+      row("Teacher",d.teacherName)+
+      row("Teacher email",d.teacherEmail)+
+      row("Class",d.className||"All classes")+
+      row(failed?"Subjects attempted":(status==="unassigned"?"Subjects unassigned":"Subjects assigned"),
+          subjects.length?String(subjects.length):"")+
+      '</div>'+
+      (d.error?'<div class="msg err assignment-result-error" role="alert"><strong>Reason:</strong> '+esc(d.error)+'</div>':"")+
+      subjectList(status==="unassigned"?"Unassigned Subject":
+                  (failed?"Subjects Not Assigned":"Assigned Subjects"),
+                  subjects,failed||status==="unassigned"?"x":"tick")+
+      subjectList("Already Assigned (unchanged)",already,"tick");
+  }else{
+    details='<p class="receipt-success-text">You can see, assign and unassign teacher subjects any time '+
+      'on the Teachers page.</p>';
+  }
+  var icon=failed
+    ? '<div class="receipt-tick assignment-result-failed" aria-hidden="true"><svg viewBox="0 0 52 52" focusable="false">'+
+      '<circle class="receipt-tick-circle" cx="26" cy="26" r="24" fill="none"/>'+
+      '<path class="receipt-tick-check assignment-result-cross" fill="none" d="M17 17l18 18M35 17L17 35"/></svg></div>'
+    : '<div class="receipt-tick" aria-hidden="true"><svg viewBox="0 0 52 52" focusable="false">'+
+      '<circle class="receipt-tick-circle" cx="26" cy="26" r="24" fill="none"/>'+
+      '<path class="receipt-tick-check" fill="none" d="M14 27l8 8 16-17"/></svg></div>';
+  portalChrome("teachers",
+    '<div class="receipt-success-wrap"><section class="card receipt-success-card" aria-live="polite">'+
+    icon+
+    '<h2 class="sans receipt-success-title">'+esc(titles[status]||titles.success)+'</h2>'+
+    '<p class="receipt-success-text">'+esc(d?(texts[status]||texts.success):
+      "Teacher subject assignments are managed on the Teachers page.")+'</p>'+
+    details+
+    '<div class="receipt-success-actions">'+
+    '<a class="btn" href="#/portal/teachers">'+(failed?"Back to Teachers to Try Again":"Back to Teachers")+'</a>'+
+    '<a class="btn alt" href="#/portal/dashboard">Go to Dashboard</a>'+
+    '</div></section></div>');
+}
+
 function pageAdminTeachers(){
   portalChrome("teachers",
     '<h2 class="sans">Teachers</h2><div id="teachers-msg" aria-live="polite"></div>'+
     '<div class="card" style="margin-bottom:1rem"><h3>Assign Subjects to a Teacher</h3>'+
-    '<p class="sans">Admin and Super Admin can assign subjects. A teacher can enter scores only for subjects assigned here.</p>'+
+    '<p class="sans">Admin and Super Admin can assign subjects. A teacher can enter scores only for subjects assigned here. To unassign a subject, use the Unassign button beside it under Current Subject Assignments below.</p>'+
     '<label for="teacher-search">Search teacher</label>'+
     '<input id="teacher-search" type="search" placeholder="Name or email" autocomplete="off">'+
     '<label for="assign-teacher">Teacher</label>'+
@@ -2663,8 +2744,12 @@ function pageAdminTeachers(){
         var t=byId[a.teacher_user_id];
         return "<tr><td>"+esc(t?teacherLabel(t):"Teacher")+"</td><td><b>"+
           esc(a.subject_name)+"</b></td><td>"+esc(a.class_name||"All classes")+
-          '</td><td><button type="button" class="btn small alt" data-remove-assignment="'+
-          esc(a.id)+'">Remove</button></td></tr>';
+          '</td><td><button type="button" class="btn small alt" data-unassign-assignment="'+
+          esc(a.id)+'" data-teacher-name="'+esc(t&&t.full_name?t.full_name:"")+
+          '" data-teacher-email="'+esc(t?t.email:"")+
+          '" data-subject-name="'+esc(a.subject_name)+
+          '" data-class-name="'+esc(a.class_name||"All classes")+
+          '">Unassign</button></td></tr>';
       }).join("")+"</tbody></table></div>";
   }
   function loadAssignments(){
@@ -2682,52 +2767,108 @@ function pageAdminTeachers(){
   }
   document.getElementById("teacher-search").addEventListener("input",renderTeacherOptions);
   document.getElementById("teacher-assignments").addEventListener("click",function(e){
-    var btn=e.target.closest?e.target.closest("[data-remove-assignment]"):null;
+    var btn=e.target.closest?e.target.closest("[data-unassign-assignment]"):null;
     if(!btn) return;
-    if(!confirm("Remove this subject assignment? The teacher will no longer enter scores for it.")) return;
+    var details={
+      teacherName:btn.getAttribute("data-teacher-name")||"",
+      teacherEmail:btn.getAttribute("data-teacher-email")||"",
+      className:btn.getAttribute("data-class-name")||"All classes",
+      subjects:[btn.getAttribute("data-subject-name")||""]
+    };
+    var who=details.teacherName||details.teacherEmail||"this teacher";
+    if(!confirm("Unassign "+details.subjects[0]+" from "+who+" ("+details.className+")? "+
+      "The teacher will no longer enter scores for it.")) return;
     btn.disabled=true;
+    /* .select() returns the deleted row, so an RLS-blocked delete
+       (0 rows, no error) is reported as a failure, not success.
+       Admin and Super Admin can unassign any assignment: the
+       teacher_subjects_admin_write policy uses is_admin(), which
+       covers both roles. */
     sb.from("teacher_subjects").delete()
-      .eq("id",btn.getAttribute("data-remove-assignment")).then(function(r){
-        if(r.error){btn.disabled=false;dashMsg("teachers-msg","Could not remove assignment. "+(r.error.message||""));return;}
-        dashMsg("teachers-msg","Subject assignment removed.",true); loadAssignments();
+      .eq("id",btn.getAttribute("data-unassign-assignment")).select().then(function(r){
+        if(r.error){
+          btn.disabled=false;
+          details.status="unassign-failed";
+          details.error=setupMissing(r.error)
+            ? "Teacher subject assignment is not switched on yet. Run migration 012 in Supabase. ("+(r.error.message||"")+")"
+            : (r.error.message||"The database rejected the unassign.");
+          showTeacherAssignmentResult(details);
+          return;
+        }
+        if(!r.data||!r.data.length){
+          btn.disabled=false;
+          details.status="unassign-failed";
+          details.error="No assignment was deleted. It may already have been unassigned, or your account does not have permission to unassign it.";
+          showTeacherAssignmentResult(details);
+          return;
+        }
+        details.status="unassigned";
+        showTeacherAssignmentResult(details);
+      },function(err){
+        btn.disabled=false;
+        details.status="unassign-failed";
+        details.error=(err&&err.message)||"Something went wrong while unassigning the subject.";
+        showTeacherAssignmentResult(details);
       });
   });
   document.getElementById("assign-save").addEventListener("click",function(){
     var btn=this, teacherId=teacherSel.value, className=val("assign-class")||null;
+    var teacher=teachers.filter(function(t){return t.user_id===teacherId;})[0]||null;
     var checked=Array.prototype.map.call(
       document.querySelectorAll('#assign-subjects input[type="checkbox"]:checked'),
       function(c){return c.value;});
-    if(!teacherId){dashMsg("teachers-msg","Select a teacher first.");return;}
-    if(!checked.length){dashMsg("teachers-msg","Tick at least one subject.");return;}
+    var details={
+      teacherName:teacher?(teacher.full_name||""):"",
+      teacherEmail:teacher?(teacher.email||""):"",
+      className:className||"All classes",
+      subjects:checked
+    };
+    function fail(message){
+      btn.disabled=false;
+      details.status="failed"; details.error=message;
+      showTeacherAssignmentResult(details);
+    }
+    if(!teacherId){fail("No teacher was selected. Select a teacher first, then tick the subject(s) to assign.");return;}
+    if(!checked.length){fail("No subject was ticked. Tick at least one subject to assign to "+
+      (details.teacherName||details.teacherEmail||"the teacher")+".");return;}
     var existing={};
     assignments.forEach(function(a){
       if(a.teacher_user_id===teacherId&&(a.class_name||null)===className)
         existing[a.subject_name.toLowerCase()]=true;
     });
     var toAdd=checked.filter(function(sub){return !existing[sub.toLowerCase()];});
+    var alreadyAssigned=checked.filter(function(sub){return existing[sub.toLowerCase()];});
     if(!toAdd.length){
-      dashMsg("teachers-msg","Those subjects are already assigned to this teacher for that class.",true);
+      details.status="already"; details.subjects=checked;
+      showTeacherAssignmentResult(details);
       return;
     }
     btn.disabled=true;
     sb.from("subjects").select("id,name").in("name",toAdd).then(function(r){
+      if(r.error) throw r.error;
       var ids={}; (r.data||[]).forEach(function(row){ids[row.name.toLowerCase()]=row.id;});
       return sb.from("teacher_subjects").insert(toAdd.map(function(sub){
         return {teacher_user_id:teacherId,subject_id:ids[sub.toLowerCase()]||null,
           subject_name:sub,class_name:className,assigned_by:state.user.id};
-      }));
+      })).select();
     }).then(function(r){
-      btn.disabled=false;
       if(r.error){
-        dashMsg("teachers-msg",setupMissing(r.error)
-          ? "Teacher subject assignment is not switched on yet. Run migration 012 in Supabase."
-          : "Could not assign subjects. "+(r.error.message||""));
+        fail(setupMissing(r.error)
+          ? "Teacher subject assignment is not switched on yet. Run migration 012 in Supabase. ("+(r.error.message||"")+")"
+          : (r.error.message||"The database rejected the assignment."));
         return;
       }
-      dashMsg("teachers-msg",toAdd.length+" subject(s) assigned. The teacher can now enter scores for them.",true);
-      loadAssignments();
+      if(!r.data||!r.data.length){
+        fail("No assignment was saved. Your account may not have permission to assign subjects.");
+        return;
+      }
+      details.status="success"; details.subjects=toAdd;
+      details.alreadyAssigned=alreadyAssigned;
+      showTeacherAssignmentResult(details);
     },function(err){
-      btn.disabled=false; dashMsg("teachers-msg","Could not assign subjects. "+(err.message||""));
+      fail(setupMissing(err)
+        ? "Teacher subject assignment is not switched on yet. Run migration 012 in Supabase. ("+((err&&err.message)||"")+")"
+        : ((err&&err.message)||"Something went wrong while assigning the subject(s)."));
     });
   });
   sb.rpc("list_teachers_for_assignment").then(function(r){
@@ -3156,7 +3297,7 @@ function portalPage(section){
     return;
   }
   section=section||"dashboard";
-  var allowed=section==="fees-submitted"||section==="subjects-registered"||(PORTAL_NAV[role]||[]).some(function(n){return n[0]===section;});
+  var allowed=section==="fees-submitted"||section==="subjects-registered"||section==="subject-assigned"||(PORTAL_NAV[role]||[]).some(function(n){return n[0]===section;});
   if(!allowed) section="dashboard";
 
   if(section==="dashboard"){
@@ -3221,6 +3362,7 @@ function portalPage(section){
   }
   if(section==="students"&&isAdmin()) return pageAdminStudents();
   if(section==="teachers"&&isAdmin()) return pageAdminTeachers();
+  if(section==="subject-assigned"&&isAdmin()) return pageSubjectAssigned();
   if(section==="my-classes") return pageMyClasses();
   if(section==="scores"&&(hasRole("teacher")||isAdmin())) return pageEnterScores();
   if(section==="results-admin"&&isAdmin()) return pageResultsAdmin();
