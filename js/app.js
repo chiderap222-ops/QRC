@@ -2737,7 +2737,17 @@ function pageAdminTeachers(){
         ? "Teacher subject assignment is not switched on yet. Run migration 012 in Supabase."
         : "Teachers could not be loaded. "+(r.error.message||""));
     }else{
-      teachers=r.data||[];
+      /* Only pure teacher accounts belong here. Migration 013 already
+         filters in the database and returns each account's roles;
+         double-check here so a student/parent/admin/super_admin
+         account that also holds a teacher role never shows. */
+      teachers=(r.data||[]).filter(function(t){
+        if(t.user_id===state.user.id&&isAdmin()) return false;
+        if(!t.roles||!t.roles.length) return true;
+        return t.roles.indexOf("teacher")>=0&&
+          !t.roles.some(function(role){
+            return ["student","parent","admin","super_admin"].indexOf(role)>=0;});
+      });
       if(!teachers.length)
         teacherSel.innerHTML='<option value="">No teacher accounts yet</option>';
       else renderTeacherOptions();
