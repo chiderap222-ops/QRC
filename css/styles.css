@@ -719,7 +719,7 @@ header.site{position:sticky!important;top:0!important;z-index:70!important}
 .assign-row .btn{flex:none;min-height:42px}
 
 /* Portal sidebar close icon + overlay (mobile, all portals) */
-.side{position:relative}
+@media(min-width:821px){.side{position:relative}}
 .side-close{display:none}
 .side-overlay{display:none}
 @media(max-width:820px){
@@ -780,3 +780,39 @@ header.site{position:sticky!important;top:0!important;z-index:70!important}
   .reg-head h1{font-size:1.65rem}
   .reg-photo-preview{width:104px;height:104px}
 }
+
+
+/* Portal dashboard mobile layout: compact sticky top bar first,
+   welcome/admission/announcements immediately below. The sidebar is
+   off-canvas and must never take layout space or push content down. */
+.portal-topbar{display:none}
+@media(max-width:820px){
+  .portal{display:block;min-height:100dvh}
+  .portal>.side{
+    position:fixed;top:0;left:0;bottom:0;height:100dvh;
+    width:min(82vw,290px);z-index:90;overflow-y:auto;
+    transform:translateX(-105%);transition:transform .25s;
+  }
+  .portal>.side.open{transform:none;box-shadow:var(--shadow)}
+  .portal>.main{padding:0 1rem 1.25rem;min-width:0}
+  .portal-topbar{
+    display:flex;align-items:center;gap:.75rem;
+    position:sticky;top:0;z-index:70;
+    margin:0 -1rem 1rem;padding:.6rem 1rem;
+    background:rgba(255,255,255,.96);backdrop-filter:blur(10px);
+    -webkit-backdrop-filter:blur(10px);
+    border-bottom:1px solid var(--soft-line);
+    font-family:var(--sans);
+  }
+  .portal-topbar .burger{
+    display:inline-flex;align-items:center;justify-content:center;flex:none;
+    min-height:44px;margin:0;padding:.55rem 1rem;
+  }
+  .portal-topbar-meta{min-width:0;line-height:1.25}
+  .portal-topbar-meta b{display:block;color:var(--heading);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .portal-topbar-meta span{display:block;font-size:.82rem;color:var(--muted,#6f5962);text-transform:capitalize;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .portal>.main>h2:first-of-type{margin:.15rem 0 .35rem}
+  .portal>.main>.grid{margin:1rem 0;gap:1rem}
+  .portal>.main .card{padding:1.15rem}
+}
+@media print{.portal-topbar{display:none!important}}

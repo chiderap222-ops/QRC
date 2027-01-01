@@ -1437,7 +1437,9 @@ function portalChrome(active, body){
   '<img class="crest" src="'+(window.QRC_LOGO||"")+'" alt="QRC school crest"><p><b>'+esc(SCHOOL.short)+'</b><br><span class="role">'+esc((role||"no role").replace("_"," "))+'</span></p>'+
   '<p style="font-size:.88rem;opacity:.9">'+esc(state.profile?state.profile.full_name:(state.user?state.user.email:""))+'</p>'+
   nav+'<hr style="opacity:.3"><a href="#/">Public Website</a><a href="#" id="logout">Sign Out</a></aside>'+
-  '<div class="main"><button class="btn small burger noprint" id="burger" aria-label="Open menu" aria-controls="side" aria-expanded="false">Menu</button>'+body+"</div></div>";
+  '<div class="main"><div class="portal-topbar noprint">'+
+  '<button class="btn small burger" id="burger" aria-label="Open menu" aria-controls="side" aria-expanded="false">&#9776; Menu</button>'+
+  '<div class="portal-topbar-meta"><b>'+esc(SCHOOL.short)+'</b><span>'+esc((role||"no role").replace("_"," "))+(state.profile?" \u00b7 "+esc(state.profile.full_name):"")+'</span></div></div>'+body+"</div></div>";
   var side=document.getElementById("side"), overlay=document.getElementById("side-overlay"),
       burger=document.getElementById("burger");
   function setSide(open){
