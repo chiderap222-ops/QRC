@@ -985,3 +985,10 @@ header.site{position:sticky!important;top:0!important;z-index:70!important}
 .subject-success-list li{display:flex;align-items:center;gap:.55rem;background:var(--pink);border:1px solid var(--line);border-radius:12px;padding:.65rem .8rem;font-family:'Segoe UI',system-ui,sans-serif;font-weight:600;color:var(--ink)}
 .subject-success-check{flex:0 0 auto;width:22px;height:22px;border-radius:50%;background:#1e7e34;color:#fff;display:grid;place-items:center;font-size:.8rem;line-height:1}
 @media (max-width:520px){.subject-success-list{grid-template-columns:1fr}}
+
+/* Bulk result codes (Super Admin) */
+.code-quick{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;margin:.6rem 0 1rem;font-family:'Segoe UI',system-ui,sans-serif}
+.code-quick .btn{min-height:40px}
+.code-actions{display:flex;gap:.6rem;flex-wrap:wrap}
+.code-preview{width:100%;margin-top:.6rem;font-family:ui-monospace,Consolas,monospace;font-size:.95rem;letter-spacing:.04em}
+@media(max-width:520px){.code-actions .btn{flex:1 1 100%;min-height:50px}}

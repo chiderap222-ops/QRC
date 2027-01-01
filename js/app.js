@@ -1001,16 +1001,37 @@ function loadPublicLists(){
 function pageResults(){
   chrome("results",
   '<div class="formcard"><h2 class="sans" style="margin-top:0">Check Result</h2>'+
-  '<p>Enter the admission number and the result-checking code issued by the school.</p><div id="res-msg"></div>'+
+  '<p>Enter your admission number, the session and term, and the result-checking code issued by the school. Each code works once only.</p><div id="res-msg"></div>'+
   '<form id="res-form"><label for="r-adm">Admission number</label><input id="r-adm" required autocomplete="off">'+
+  '<div class="dash-filters">'+
+  '<label for="r-session">Session<select id="r-session">'+resultCodeSessionOptions("2026/2027")+'</select></label>'+
+  '<label for="r-term">Term<select id="r-term">'+termOptions("First Term")+'</select></label>'+
+  '</div>'+
   '<label for="r-code">Result-checking code</label><input id="r-code" required autocomplete="off">'+
   '<p><button class="btn" type="submit" id="r-btn">View Result</button></p>'+'<p class="sans">No PIN? Collect a result checker PIN from the school office or call <a href="tel:08100495070">08100495070</a></p></form><div id="res-out"></div></div>');
+  if(configured) dashSettings().then(function(st){
+    var sess=document.getElementById("r-session"),term=document.getElementById("r-term");
+    if(sess&&st.current_session){
+      if(!Array.prototype.some.call(sess.options,function(o){return o.value===st.current_session;})){
+        var opt=document.createElement("option");opt.textContent=st.current_session;sess.appendChild(opt);
+      }
+      sess.value=st.current_session;
+    }
+    if(term&&st.current_term) term.value=st.current_term;
+  });
   document.getElementById("res-form").addEventListener("submit",function(e){
     e.preventDefault();
     var msg=document.getElementById("res-msg"), out=document.getElementById("res-out"), btn=document.getElementById("r-btn");
     if(!configured){msg.innerHTML='<div class="msg info">Result checking is not switched on yet. Please contact the school office.</div>';return;}
     btn.disabled=true; msg.innerHTML='<div class="msg info">Checking, please wait...</div>'; out.innerHTML="";
-    sb.rpc("redeem_result_code",{p_admission_number:val("r-adm"),p_code:val("r-code")}).then(function(r){
+    sb.rpc("redeem_result_code",{p_admission_number:val("r-adm"),p_code:val("r-code"),
+      p_session_name:val("r-session"),p_term_name:val("r-term")}).then(function(r){
+      /* Migration 009 not run yet: old two-argument function. */
+      if(r.error&&/function|schema cache|Could not find/i.test(r.error.message||"")){
+        return sb.rpc("redeem_result_code",{p_admission_number:val("r-adm"),p_code:val("r-code")});
+      }
+      return r;
+    }).then(function(r){
       btn.disabled=false;
       if(r.error||!r.data||!r.data.ok){
         msg.innerHTML='<div class="msg err">We could not verify that code for that admission number. Check both and try again, or contact the school office.</div>';return;
@@ -2990,49 +3011,166 @@ function pageAdmins(){
   });
 }
 
-/* Super Admin only: result codes. Generation/revocation run in SQL RPCs
-   that re-check the super_admin role server-side; a normal admin calling
-   them directly is rejected by the database. */
+/* Super Admin only: bulk result codes. Generation, batch listing and
+   revocation run in SQL RPCs (migration 009) that re-check the
+   super_admin role server-side; a normal admin calling them directly
+   is rejected by the database. Codes are not tied to any admission
+   number: generate e.g. 500 for a session/term, download the TXT,
+   give one code to each student. Each code works once only. */
+function resultCodeSessions(){
+  var out=[];
+  for(var y=2024;y<=2030;y++) out.push(y+"/"+(y+1));
+  return out;
+}
+function resultCodeSessionOptions(sel){
+  var sessions=resultCodeSessions();
+  if(sel&&sessions.indexOf(sel)<0) sessions.push(sel);
+  return sessions.map(function(s){
+    return '<option'+(s===sel?" selected":"")+'>'+esc(s)+"</option>";}).join("");
+}
 function pageCodes(){
+  var lastBatch=null; /* plain codes live in memory only, never stored */
   portalChrome("codes",'<h2 class="sans">Result-Checking Codes</h2>'+
-  '<div class="msg info">Super Admin only. Codes are stored hashed; the plain code is shown once at generation. Print or copy it immediately.</div>'+
-  '<div class="card"><h3>Generate Code</h3><div id="code-msg"></div><form id="code-form">'+
-  '<label>Student admission number</label><input id="c-adm" required>'+
-  '<label>Session (e.g. 2026/2027)</label><input id="c-session" required>'+
-  '<label>Term</label><select id="c-term"><option>First Term</option><option>Second Term</option><option>Third Term</option></select>'+
-  '<label>Maximum uses</label><input id="c-uses" type="number" min="1" max="20" value="1" required>'+
-  '<label>Expiry date (optional)</label><input id="c-exp" type="date">'+
-  '<p><button class="btn" type="submit" id="c-btn">Generate Code</button></p></form><div id="code-out"></div></div>'+
-  '<h3 class="sans">Generated Codes (metadata only)</h3><div id="code-list">'+emptyBox("Loading...")+"</div>");
-  function refresh(){
-    sb.from("result_access_codes").select("id,admission_number,session_name,term_name,max_uses,used_count,status,expires_at,created_at")
-    .order("created_at",{ascending:false}).limit(100).then(function(r){
-      var el=document.getElementById("code-list");
-      if(!r.data||!r.data.length){el.innerHTML=emptyBox("No codes generated yet.");return;}
-      el.innerHTML='<div class="tablewrap"><table><thead><tr><th>Admission No</th><th>Session</th><th>Term</th><th>Uses</th><th>Status</th><th>Expires</th><th></th></tr></thead><tbody>'+
-      r.data.map(function(c){return "<tr><td>"+esc(c.admission_number)+"</td><td>"+esc(c.session_name)+"</td><td>"+esc(c.term_name)+"</td><td>"+c.used_count+"/"+c.max_uses+"</td><td>"+esc(c.status)+"</td><td>"+esc((c.expires_at||"").slice(0,10))+"</td><td>"+
-        (c.status==="unused"?'<button class="btn small alt" data-revoke-code="'+c.id+'">Revoke</button>':"")+"</td></tr>";}).join("")+"</tbody></table></div>";
-      Array.prototype.forEach.call(el.querySelectorAll("[data-revoke-code]"),function(b){
-        b.addEventListener("click",function(){
-          if(!confirm("Revoke this code? It will stop working immediately."))return;
-          sb.rpc("revoke_result_code",{p_code_id:b.getAttribute("data-revoke-code")}).then(refresh);
+  '<div class="msg info">Super Admin only. Generate codes in bulk for a session and term, download them, and give one code to each student. The student enters their own admission number with the code. Each code works once only. Codes are stored hashed, so the plain codes are shown once at generation: download them immediately.</div>'+
+  '<div class="card"><h3>Generate Codes</h3><div id="code-msg"></div><form id="code-form">'+
+  '<div class="dash-filters">'+
+  '<label>Session<select id="c-session">'+resultCodeSessionOptions("2026/2027")+'</select></label>'+
+  '<label>Term<select id="c-term">'+termOptions("First Term")+'</select></label>'+
+  '</div>'+
+  '<label>Number of codes</label><input id="c-count" type="number" min="1" max="2000" step="1" value="100" required>'+
+  '<div class="code-quick"><span>Quick select:</span>'+
+  [100,200,500,1000].map(function(n){
+    return '<button type="button" class="btn small alt" data-code-count="'+n+'">'+n+'</button>';}).join("")+
+  '</div>'+
+  '<p><button class="btn" type="submit" id="c-btn">Generate Codes</button></p></form><div id="code-out"></div></div>'+
+  '<h3 class="sans">Generated Batches</h3><div id="code-batches">'+emptyBox("Loading...")+"</div>"+
+  '<h3 class="sans">Recent Codes (metadata only)</h3><div id="code-list">'+emptyBox("Loading...")+"</div>");
+  /* Default session/term from School Settings when available. */
+  dashSettings().then(function(s){
+    var sess=document.getElementById("c-session"), term=document.getElementById("c-term");
+    if(sess&&s.current_session){
+      if(!Array.prototype.some.call(sess.options,function(o){return o.value===s.current_session;})){
+        var opt=document.createElement("option"); opt.textContent=s.current_session; sess.appendChild(opt);
+      }
+      sess.value=s.current_session;
+    }
+    if(term&&s.current_term) term.value=s.current_term;
+  });
+  Array.prototype.forEach.call(document.querySelectorAll("[data-code-count]"),function(b){
+    b.addEventListener("click",function(){
+      document.getElementById("c-count").value=b.getAttribute("data-code-count");
+    });
+  });
+  function batchText(){
+    if(!lastBatch) return "";
+    return "Queen of the Rosary Comprehensive Secondary School, Eziowelle\n"+
+      "Result-Checking Codes\n"+
+      "Session: "+lastBatch.session_name+"\n"+
+      "Term: "+lastBatch.term_name+"\n"+
+      "Number of codes: "+lastBatch.codes.length+"\n"+
+      "Generated: "+new Date().toLocaleString("en-NG")+"\n"+
+      "Each code works once only. Give one code to each student.\n\n"+
+      lastBatch.codes.join("\n")+"\n";
+  }
+  function showBatch(){
+    var out=document.getElementById("code-out");
+    if(!out||!lastBatch) return;
+    out.innerHTML='<div class="msg ok"><b>'+lastBatch.codes.length+' codes generated</b> for '+
+      esc(lastBatch.session_name)+' '+esc(lastBatch.term_name)+
+      '.<br><b>Download them now.</b> For security the plain codes cannot be shown again after you leave this page.</div>'+
+      '<p class="code-actions"><button type="button" class="btn" id="c-download">Download TXT</button> '+
+      '<button type="button" class="btn alt" id="c-copy">Copy All Codes</button></p>'+
+      '<div id="c-copy-msg"></div>'+
+      '<details><summary class="sans">Preview codes</summary>'+
+      '<textarea class="code-preview" readonly rows="10">'+esc(lastBatch.codes.join("\n"))+'</textarea></details>';
+    document.getElementById("c-download").addEventListener("click",function(){
+      var name="qrc-result-codes-"+lastBatch.session_name.replace("/","-")+"-"+
+        lastBatch.term_name.toLowerCase().replace(/\s+/g,"-")+"-"+lastBatch.codes.length+".txt";
+      var url=URL.createObjectURL(new Blob([batchText()],{type:"text/plain;charset=utf-8"}));
+      var a=document.createElement("a");
+      a.href=url; a.download=name; document.body.appendChild(a); a.click();
+      a.remove(); setTimeout(function(){URL.revokeObjectURL(url);},1000);
+    });
+    document.getElementById("c-copy").addEventListener("click",function(){
+      var done=function(ok){
+        document.getElementById("c-copy-msg").innerHTML=ok
+          ?'<div class="msg ok">All '+lastBatch.codes.length+' codes copied.</div>'
+          :'<div class="msg err">Copy failed. Use Download TXT instead.</div>';
+      };
+      if(navigator.clipboard&&navigator.clipboard.writeText){
+        navigator.clipboard.writeText(lastBatch.codes.join("\n")).then(function(){done(true);},function(){done(false);});
+      }else{
+        var ta=document.querySelector(".code-preview");
+        if(ta){ta.focus();ta.select();done(document.execCommand&&document.execCommand("copy"));}
+        else done(false);
+      }
+    });
+  }
+  function refreshBatches(){
+    sb.rpc("list_result_code_batches").then(function(r){
+      var el=document.getElementById("code-batches"); if(!el) return;
+      if(r.error){el.innerHTML=emptyBox("Batch summary will appear after the latest update (migration 009) is run.");return;}
+      if(!r.data||!r.data.length){el.innerHTML=emptyBox("No code batches generated yet.");return;}
+      el.innerHTML='<div class="tablewrap"><table><thead><tr><th>Generated</th><th>Session</th><th>Term</th><th>Total</th><th>Unused</th><th>Used</th><th>Revoked</th><th></th></tr></thead><tbody>'+
+      r.data.map(function(b){return "<tr><td>"+esc((b.created_at||"").slice(0,10))+"</td><td>"+esc(b.session_name)+"</td><td>"+esc(b.term_name)+"</td><td>"+b.total+"</td><td>"+b.unused+"</td><td>"+b.redeemed+"</td><td>"+b.revoked+"</td><td>"+
+        (Number(b.unused)>0?'<button class="btn small alt" data-revoke-batch="'+esc(b.batch_id)+'">Revoke Unused</button>':"")+"</td></tr>";}).join("")+"</tbody></table></div>";
+      Array.prototype.forEach.call(el.querySelectorAll("[data-revoke-batch]"),function(btn){
+        btn.addEventListener("click",function(){
+          if(!confirm("Revoke every unused code in this batch? They will stop working immediately."))return;
+          sb.rpc("revoke_result_code_batch",{p_batch_id:btn.getAttribute("data-revoke-batch")}).then(function(rr){
+            if(!rr.error) refresh();
+          });
         });
       });
     });
   }
+  function renderList(rows){
+    var el=document.getElementById("code-list"); if(!el) return;
+    if(!rows||!rows.length){el.innerHTML=emptyBox("No codes generated yet.");return;}
+    el.innerHTML='<div class="tablewrap"><table><thead><tr><th>Admission No</th><th>Session</th><th>Term</th><th>Uses</th><th>Status</th><th>Generated</th><th></th></tr></thead><tbody>'+
+    rows.map(function(c){return "<tr><td>"+esc(c.admission_number||"Any student")+"</td><td>"+esc(c.session_name)+"</td><td>"+esc(c.term_name)+"</td><td>"+c.used_count+"/"+c.max_uses+"</td><td>"+esc(c.status)+"</td><td>"+esc((c.created_at||"").slice(0,10))+"</td><td>"+
+      (c.status==="unused"?'<button class="btn small alt" data-revoke-code="'+c.id+'">Revoke</button>':"")+"</td></tr>";}).join("")+"</tbody></table></div>";
+    Array.prototype.forEach.call(el.querySelectorAll("[data-revoke-code]"),function(b){
+      b.addEventListener("click",function(){
+        if(!confirm("Revoke this code? It will stop working immediately."))return;
+        sb.rpc("revoke_result_code",{p_code_id:b.getAttribute("data-revoke-code")}).then(refresh);
+      });
+    });
+  }
+  function refreshList(){
+    sb.from("result_access_codes")
+    .select("id,admission_number,session_name,term_name,max_uses,used_count,status,batch_id,created_at")
+    .order("created_at",{ascending:false}).limit(100).then(function(r){
+      if(r.error){
+        /* Migration 009 not run yet: fall back to the old columns. */
+        sb.from("result_access_codes")
+        .select("id,admission_number,session_name,term_name,max_uses,used_count,status,created_at")
+        .order("created_at",{ascending:false}).limit(100).then(function(r2){renderList(r2.data);});
+        return;
+      }
+      renderList(r.data);
+    });
+  }
+  function refresh(){refreshBatches();refreshList();}
   refresh();
   document.getElementById("code-form").addEventListener("submit",function(e){
     e.preventDefault();
-    var btn=document.getElementById("c-btn"),msg=document.getElementById("code-msg"),out=document.getElementById("code-out");
-    btn.disabled=true;msg.innerHTML="";
-    sb.rpc("generate_result_code",{
-      p_admission_number:val("c-adm"),p_session_name:val("c-session"),p_term_name:val("c-term"),
-      p_max_uses:parseInt(val("c-uses"),10)||1,
-      p_expires_at:val("c-exp")?new Date(val("c-exp")).toISOString():null
-    }).then(function(r){
+    var btn=document.getElementById("c-btn"),msg=document.getElementById("code-msg");
+    var session=val("c-session"),term=val("c-term"),count=parseInt(val("c-count"),10);
+    if(!count||count<1||count>2000){
+      msg.innerHTML='<div class="msg err">Enter a number of codes between 1 and 2000.</div>';return;
+    }
+    if(!confirm("Generate "+count+" result codes for "+session+" "+term+"? Each code works once only."))return;
+    btn.disabled=true;msg.innerHTML='<div class="msg info">Generating '+count+' codes, please wait...</div>';
+    sb.rpc("generate_result_codes",{p_session:session,p_term:term,p_count:count}).then(function(r){
       btn.disabled=false;
-      if(r.error||!r.data){msg.innerHTML='<div class="msg err">Code generation failed. Only the Super Admin can generate codes.</div>';return;}
-      out.innerHTML='<div class="msg ok">Code for '+esc(val("c-adm"))+': <b style="font-size:1.3rem;letter-spacing:.1em">'+esc(r.data)+'</b><br>Copy or print it now. It cannot be shown again.</div>';
+      if(r.error||!r.data||!r.data.codes){
+        msg.innerHTML='<div class="msg err">Code generation failed. Only the Super Admin can generate codes, and the latest update (migration 009) must be run first.</div>';return;
+      }
+      msg.innerHTML="";
+      lastBatch={batch_id:r.data.batch_id,session_name:r.data.session_name||session,
+        term_name:r.data.term_name||term,codes:r.data.codes};
+      showBatch();
       refresh();
     });
   });
