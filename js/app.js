@@ -3346,8 +3346,152 @@ function pageResultsAdmin(){
     '<label>Session<select id="pub-session">'+sessionOptions(admissionSessions()[0])+'</select></label>'+
     '<label>Term<select id="pub-term">'+termOptions("First Term")+'</select></label>'+
     '<label>Class<select id="pub-class">'+classOptions("","All classes")+'</select></label>'+
-    '</div><div id="pub-counts">'+emptyBox("Loading score counts...")+"</div>"+
+    '</div>'+
+    '<section class="completeness" aria-labelledby="completeness-title">'+
+    '<div class="completeness-head"><div><h3 id="completeness-title">Score Submission Status</h3>'+
+    '<p class="sans">Check this before publishing. Expected students come from subject registrations, plus the full class roster for class assignments. A student is complete only when the score is submitted or published; drafts still need the teacher to submit.</p></div>'+
+    '<button type="button" class="btn alt small" id="completeness-refresh">Refresh status</button></div>'+
+    '<div id="pub-completeness">'+emptyBox("Loading score submission status...")+"</div></section>"+
+    '<div id="pub-counts">'+emptyBox("Loading score counts...")+"</div>"+
     '<p><button type="button" class="btn" id="pub-btn">Publish Submitted Results</button></p></div>');
+
+  var completeness=null;
+  var completenessKey="";
+  var completenessError=null;
+  var completenessLoadId=0;
+
+  function selection(){
+    return {
+      session:val("pub-session"),
+      term:val("pub-term"),
+      className:val("pub-class")||null
+    };
+  }
+  function selectionKey(sel){
+    return [sel.session,sel.term,sel.className||""].join("|");
+  }
+  function num(v){
+    var n=Number(v);
+    return isFinite(n)?n:0;
+  }
+  function progressBar(percent,label){
+    var p=Math.max(0,Math.min(100,num(percent)));
+    return '<div class="completeness-progress" role="progressbar" aria-label="'+
+      esc(label||"Complete")+'" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+p+'">'+
+      '<span style="width:'+p+'%"></span></div>'+
+      '<div class="completeness-percent">'+p+'% complete</div>';
+  }
+  function statusTag(status){
+    var cls=status==="Complete"?"complete":(status==="Not started"?"not-started":"incomplete");
+    return '<span class="tag completeness-status completeness-status-'+cls+'">'+esc(status)+"</span>";
+  }
+  function renderCompleteness(data){
+    var box=document.getElementById("pub-completeness");
+    if(!box) return;
+    var summary=(data&&data.summary)||{};
+    var rows=(data&&data.rows)||[];
+    var expected=num(summary.expected), draft=num(summary.draft),
+      submitted=num(summary.submitted), published=num(summary.published),
+      missing=num(summary.missing), incomplete=num(summary.incomplete),
+      incompleteRows=num(summary.incomplete_rows);
+    var cards=[
+      ["Expected scores",expected],
+      ["Submitted",submitted],
+      ["Published",published],
+      ["Draft only",draft],
+      ["Missing",missing]
+    ];
+    var banner;
+    if(!rows.length){
+      banner='<div class="msg info">No teacher subject assignments were found for this selection, so there is nothing to track yet. Assign subjects to teachers under Teachers, then refresh this status.</div>';
+    }else if(incompleteRows===0&&expected>0){
+      banner='<div class="msg ok"><strong>All expected scores are in.</strong> Every assigned subject/class below is complete for this session and term.</div>';
+    }else{
+      banner='<div class="msg err"><strong>Not complete yet:</strong> '+
+        incompleteRows+" subject/class assignment(s) still need attention, with "+
+        incomplete+" student score(s) draft or missing. Publishing is still allowed, but those students will not have complete results.</div>";
+    }
+    var table="";
+    if(rows.length){
+      table='<div class="tablewrap completeness-tablewrap"><table class="completeness-table"><thead><tr>'+
+        '<th>Subject</th><th>Class</th><th>Teacher</th><th>Expected</th><th>Draft</th>'+
+        '<th>Submitted</th><th>Published</th><th>Missing</th><th>Complete</th><th>Status</th>'+
+        '<th>Missing / draft students</th></tr></thead><tbody>'+
+        rows.map(function(row){
+          var students=row.incomplete_students||[];
+          var details=students.length
+            ? '<details class="completeness-details"><summary>View '+students.length+
+              ' student(s)</summary><ul>'+
+              students.map(function(st){
+                return '<li><span><b>'+esc(st.student_name||"Student")+"</b>"+
+                  (st.admission_number?' <span class="completeness-muted">('+esc(st.admission_number)+")</span>":"")+
+                  (st.class_name?' <span class="completeness-muted">'+esc(st.class_name)+"</span>":"")+
+                  '</span><span class="tag '+(st.status==="draft"?"score-status-draft":"completeness-status-incomplete")+'">'+
+                  (st.status==="draft"?"Draft":"Missing")+"</span></li>";
+              }).join("")+"</ul></details>"
+            : '<span class="completeness-muted">None</span>';
+          return '<tr><td><b>'+esc(row.subject_name)+'</b></td>'+
+            '<td>'+esc(row.class_name||"All classes")+'</td>'+
+            '<td><b>'+esc(row.teacher_name||"Teacher")+'</b>'+
+              (row.teacher_email?'<div class="completeness-muted">'+esc(row.teacher_email)+"</div>":"")+'</td>'+
+            '<td>'+num(row.expected)+'</td><td>'+num(row.draft)+'</td>'+
+            '<td>'+num(row.submitted)+'</td><td>'+num(row.published)+'</td>'+
+            '<td>'+num(row.missing)+'</td>'+
+            '<td class="completeness-progress-cell">'+
+              progressBar(row.complete_percent,row.subject_name+" complete")+'</td>'+
+            '<td>'+statusTag(row.status||"Incomplete")+'</td>'+
+            '<td>'+details+'</td></tr>';
+        }).join("")+"</tbody></table></div>";
+    }
+    box.innerHTML=banner+
+      '<div class="completeness-summary">'+cards.map(function(i){
+        return '<div class="card completeness-stat"><div class="stat">'+esc(i[1])+
+          '</div><div class="sans">'+esc(i[0])+"</div></div>";
+      }).join("")+"</div>"+
+      '<div class="completeness-overall"><div><b>Overall submission progress</b>'+
+      '<span>'+(submitted+published)+" of "+expected+" expected score(s) submitted or published</span></div>"+
+      progressBar(summary.complete_percent,"Overall complete")+"</div>"+
+      table;
+  }
+  function loadCompleteness(){
+    var sel=selection();
+    var key=selectionKey(sel);
+    var loadId=++completenessLoadId;
+    var box=document.getElementById("pub-completeness");
+    if(box) box.innerHTML=emptyBox("Loading score submission status...");
+    return sb.rpc("results_completeness",{
+      p_session_name:sel.session,
+      p_term_name:sel.term,
+      p_class_name:sel.className
+    }).then(function(r){
+      if(loadId!==completenessLoadId) return null;
+      box=document.getElementById("pub-completeness");
+      if(r.error){
+        completeness=null;
+        completenessKey=key;
+        completenessError=r.error;
+        if(box) box.innerHTML=emptyBox(setupMissing(r.error)
+          ? "Score submission status is not switched on yet. Run migration 016 in Supabase, then refresh."
+          : "Score submission status could not be loaded. "+(r.error.message||""));
+        return null;
+      }
+      completeness=r.data||{summary:{},rows:[]};
+      completenessKey=key;
+      completenessError=null;
+      renderCompleteness(completeness);
+      return completeness;
+    },function(err){
+      if(loadId!==completenessLoadId) return null;
+      completeness=null;
+      completenessKey=key;
+      completenessError=err;
+      box=document.getElementById("pub-completeness");
+      if(box) box.innerHTML=emptyBox(setupMissing(err)
+        ? "Score submission status is not switched on yet. Run migration 016 in Supabase, then refresh."
+        : "Score submission status could not be loaded. "+((err&&err.message)||""));
+      return null;
+    });
+  }
   function loadCounts(){
     var q=sb.from("student_scores").select("status")
       .eq("session_name",val("pub-session")).eq("term_name",val("pub-term")).limit(5000);
@@ -3369,43 +3513,97 @@ function pageResultsAdmin(){
         }).join("")+"</div>";
     });
   }
+  function refreshAll(){
+    loadCounts();
+    return loadCompleteness();
+  }
   ["pub-session","pub-term","pub-class"].forEach(function(id){
-    document.getElementById(id).addEventListener("change",loadCounts);
+    document.getElementById(id).addEventListener("change",refreshAll);
   });
+  document.getElementById("completeness-refresh").addEventListener("click",refreshAll);
+
+  function publishWarning(sel,data){
+    if(!data){
+      return "Score submission status could not be checked"+
+        (completenessError&&setupMissing(completenessError)
+          ? " because migration 016 has not been run yet"
+          : "")+
+        ".\n\nPublish submitted results for "+sel.session+", "+sel.term+
+        (sel.className?", "+sel.className:"")+" anyway?";
+    }
+    var rows=data.rows||[];
+    var summary=data.summary||{};
+    var incomplete=rows.filter(function(row){return row.status!=="Complete";});
+    if(!incomplete.length&&num(summary.expected)>0){
+      return "All expected scores are in for "+sel.session+", "+sel.term+
+        (sel.className?", "+sel.className:"")+
+        ".\n\nPublish submitted results now? Students will be able to check them with a PIN.";
+    }
+    var lines=incomplete.slice(0,12).map(function(row){
+      var bits=[];
+      if(num(row.missing)) bits.push(num(row.missing)+" missing");
+      if(num(row.draft)) bits.push(num(row.draft)+" draft");
+      if(num(row.expected)===0) bits.push("no expected students found");
+      return "- "+row.subject_name+" ("+(row.class_name||"All classes")+") - "+
+        (row.teacher_name||"Teacher")+": "+
+        (bits.length?bits.join(", "):row.status);
+    });
+    if(incomplete.length>12){
+      lines.push("- And "+(incomplete.length-12)+" more incomplete assignment(s).");
+    }
+    if(!rows.length){
+      lines.push("- No teacher subject assignments found for this selection.");
+    }
+    return "WARNING: Score submission is not complete for "+sel.session+", "+sel.term+
+      (sel.className?", "+sel.className:"")+".\n\n"+
+      lines.join("\n")+
+      "\n\nTotal incomplete student scores: "+num(summary.incomplete)+
+      " (draft or missing).\n\nPublish the submitted results anyway?";
+  }
+
   document.getElementById("pub-btn").addEventListener("click",function(){
     var btn=this;
-    var session=val("pub-session"), term=val("pub-term"), className=val("pub-class")||null;
-    if(!confirm("Publish submitted results for "+session+", "+term+
-      (className?", "+className:"")+"? Students will be able to check them with a PIN.")) return;
+    var sel=selection();
     btn.disabled=true;
-    sb.rpc("publish_results",{
-      p_session_name:session, p_term_name:term,
-      p_class_name:className
-    }).then(function(r){
-      btn.disabled=false;
-      if(r.error){
-        showPublishResult({status:"failed",session:session,term:term,className:className,
-          error:setupMissing(r.error)
-            ? "Result publishing is not switched on yet. Run migration 012 in Supabase."
-            : "Could not publish results. "+(r.error.message||"")});
+    var ready=(completenessKey===selectionKey(sel))
+      ? Promise.resolve(completeness)
+      : loadCompleteness();
+    ready.then(function(data){
+      if(!confirm(publishWarning(sel,data))){
+        btn.disabled=false;
         return;
       }
-      var d=r.data||{};
-      showPublishResult({status:"success",session:session,term:term,className:className,
-        published:d.published||0,students:d.students||0,
-        skipped:d.skipped_no_admission_number||0,error:""});
-    },function(err){
+      sb.rpc("publish_results",{
+        p_session_name:sel.session, p_term_name:sel.term,
+        p_class_name:sel.className
+      }).then(function(r){
+        btn.disabled=false;
+        if(r.error){
+          showPublishResult({status:"failed",session:sel.session,term:sel.term,className:sel.className,
+            error:setupMissing(r.error)
+              ? "Result publishing is not switched on yet. Run migration 012 in Supabase."
+              : "Could not publish results. "+(r.error.message||"")});
+          return;
+        }
+        var d=r.data||{};
+        showPublishResult({status:"success",session:sel.session,term:sel.term,className:sel.className,
+          published:d.published||0,students:d.students||0,
+          skipped:d.skipped_no_admission_number||0,error:""});
+      },function(err){
+        btn.disabled=false;
+        showPublishResult({status:"failed",session:sel.session,term:sel.term,className:sel.className,
+          error:setupMissing(err)
+            ? "Result publishing is not switched on yet. Run migration 012 in Supabase."
+            : "Could not publish results. "+((err&&err.message)||"")});
+      });
+    },function(){
       btn.disabled=false;
-      showPublishResult({status:"failed",session:session,term:term,className:className,
-        error:setupMissing(err)
-          ? "Result publishing is not switched on yet. Run migration 012 in Supabase."
-          : "Could not publish results. "+((err&&err.message)||"")});
     });
   });
   dashSettings().then(function(s){
     if(s.current_session) document.getElementById("pub-session").value=s.current_session;
     if(s.current_term) document.getElementById("pub-term").value=s.current_term;
-    loadCounts();
+    refreshAll();
   });
 }
 
