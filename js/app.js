@@ -1066,26 +1066,62 @@ function pageResults(){
         }
         msg.innerHTML='<div class="msg err">'+text+'</div>';return;
       }
-      msg.innerHTML='<div class="msg ok">Result verified.</div>';
-      out.innerHTML=renderReport(r.data);
-      var printBtn=document.getElementById("print-result");
-      if(printBtn) printBtn.addEventListener("click",function(){printResultSheet(r.data);});
-      /* Signed-in student: save this result to their dashboard. */
+      /* Fresh page with the result sheet + Download button. */
+      msg.innerHTML='<div class="msg ok">Result verified. Opening your result sheet...</div>';
+      var sheetData=r.data;
+      function openSheet(saved){
+        openResultSheet(sheetData,"#/results","Back to Check Result",saved);
+      }
+      /* Signed-in student: save this result to their dashboard first. */
       if(state.user&&hasRole("student")){
         sb.rpc("save_result_access",{
-          p_admission_number:r.data.admission_number,
-          p_session_name:r.data.session_name,
-          p_term_name:r.data.term_name
-        }).then(function(sv){
-          if(sv.data) msg.innerHTML='<div class="msg ok">Result verified and saved to your dashboard under My Results.</div>';
-        },function(){});
+          p_admission_number:sheetData.admission_number,
+          p_session_name:sheetData.session_name,
+          p_term_name:sheetData.term_name
+        }).then(function(sv){openSheet(!!(sv&&sv.data));},
+                function(){openSheet(false);});
+      }else{
+        openSheet(false);
       }
     });
   });
 }
-function renderReport(d){
-  return brandedResultHtml(d)+
-  '<p class="noprint" style="margin-top:1rem"><button type="button" class="btn" id="print-result">Download / Print Result Sheet</button></p>';
+/* Fresh result-sheet page (#/result-sheet). Snapshot is kept in
+   sessionStorage so refresh still shows the sheet. */
+function openResultSheet(d,backHref,backLabel,saved){
+  try{
+    sessionStorage.setItem("qrc_result_sheet",JSON.stringify({
+      data:d||{},back_href:backHref||"#/results",
+      back_label:backLabel||"Back",saved:!!saved}));
+  }catch(e){}
+  if(location.hash==="#/result-sheet") render(); else go("result-sheet");
+}
+function pageResultSheet(){
+  var snap=null;
+  try{snap=JSON.parse(sessionStorage.getItem("qrc_result_sheet")||"null");}catch(e){}
+  if(!snap||!snap.data||!(snap.data.subjects||[]).length){
+    chrome("results",
+      '<div class="formcard"><h2 class="sans" style="margin-top:0">Result Sheet</h2>'+
+      '<p>No result sheet is open. Check your result with your PIN first.</p>'+
+      '<p><a class="btn" href="#/results">Check Result</a></p></div>');
+    return;
+  }
+  var d=snap.data;
+  chrome("results",
+    '<div class="result-sheet-page">'+
+    (snap.saved?'<div class="msg ok">Result verified and saved to your dashboard under My Results.</div>':"")+
+    brandedResultHtml(d)+
+    '<div class="result-sheet-actions noprint">'+
+    '<button type="button" class="btn" id="download-result">Download / Print Result Sheet</button>'+
+    '<a class="btn alt" href="'+esc(snap.back_href||"#/results")+'">'+
+      esc(snap.back_label||"Back")+'</a>'+
+    (state.user&&hasRole("student")&&snap.back_href!=="#/portal/my-results"
+      ?'<a class="btn alt" href="#/portal/my-results">My Results</a>':"")+
+    "</div></div>");
+  document.getElementById("download-result").addEventListener("click",function(){
+    printResultSheet(d);
+  });
+  window.scrollTo(0,0);
 }
 
 
@@ -1724,6 +1760,23 @@ function gradeFor(total){
   if(total>=70) return "A"; if(total>=60) return "B"; if(total>=50) return "C";
   if(total>=45) return "D"; if(total>=40) return "E"; return "F";
 }
+function remarkFor(total){
+  total=Number(total);
+  if(isNaN(total)) return "";
+  if(total>=70) return "Excellent"; if(total>=60) return "Very Good";
+  if(total>=50) return "Good"; if(total>=45) return "Pass";
+  if(total>=40) return "Fair"; return "Failed";
+}
+function ordinal(n){
+  n=Number(n); if(!n||isNaN(n)) return "";
+  var v=n%100;
+  if(v>=11&&v<=13) return n+"th";
+  return n+({1:"st",2:"nd",3:"rd"}[n%10]||"th");
+}
+function positionLabel(pos,cohort){
+  if(!pos) return "\u2014";
+  return ordinal(pos)+(cohort?" of "+cohort:"");
+}
 function brandedResultHtml(d){
   var subjects=d.subjects||[];
   var totals=subjects.map(function(s){return Number(s.total);}).filter(function(n){return !isNaN(n);});
@@ -1739,8 +1792,13 @@ function brandedResultHtml(d){
     return "<tr><td>"+esc(s.subject)+"</td><td>"+esc(s.ca==null?"":s.ca)+"</td><td>"+
       esc(s.assignment==null?"\u2014":s.assignment)+"</td><td>"+
       esc(s.exam==null?"":s.exam)+"</td><td><b>"+esc(s.total==null?"":s.total)+"</b></td><td>"+
-      esc(s.grade||gradeFor(s.total))+"</td><td>"+esc(s.remark||"")+"</td></tr>";
+      esc(s.grade||gradeFor(s.total))+"</td><td>"+
+      esc(positionLabel(s.subject_position,s.subject_cohort))+"</td><td>"+
+      esc((s.remark&&String(s.remark).trim())?s.remark:remarkFor(s.total))+"</td></tr>";
   }).join("");
+  var overallPos=d.overall_position
+    ? positionLabel(d.overall_position,d.class_size)
+    : (d.position||"\u2014");
   return '<div class="result-sheet">'+
   '<div class="result-sheet-head"><img class="result-crest" src="'+(window.QRC_LOGO||"")+'" alt="QRC school crest">'+
   '<div><div class="result-school">'+esc(SCHOOL.name)+'</div>'+
@@ -1752,11 +1810,13 @@ function brandedResultHtml(d){
   '<span><b>Class:</b> '+esc(d.class_name||"")+'</span>'+
   '<span><b>Session:</b> '+esc(d.session_name||"")+'</span>'+
   '<span><b>Term:</b> '+esc(d.term_name||"")+'</span></div>'+
-  '<div class="tablewrap"><table><thead><tr><th>Subject</th><th>CA ('+esc(caMax)+')</th><th>Assignment ('+esc(asMax==null?"\u2014":asMax)+')</th><th>Exam ('+esc(exMax)+')</th><th>Total (100)</th><th>Grade</th><th>Remark</th></tr></thead><tbody>'+
-  (rows||'<tr><td colspan="7">No subjects recorded.</td></tr>')+"</tbody></table></div>"+
-  '<div class="result-summary sans"><span><b>Total:</b> '+esc(sum)+'</span>'+
+  '<div class="result-table-wrap"><img class="result-watermark" src="'+(window.QRC_LOGO||"")+'" alt="" aria-hidden="true">'+
+  '<div class="tablewrap"><table><thead><tr><th>Subject</th><th>CA ('+esc(caMax)+')</th><th>Assignment ('+esc(asMax==null?"\u2014":asMax)+')</th><th>Exam ('+esc(exMax)+')</th><th>Total (100)</th><th>Grade</th><th>Position</th><th>Remark</th></tr></thead><tbody>'+
+  (rows||'<tr><td colspan="8">No subjects recorded.</td></tr>')+"</tbody></table></div></div>"+
+  '<div class="result-summary sans"><span><b>Subjects:</b> '+esc(subjects.length)+'</span>'+
+  '<span><b>Total:</b> '+esc(sum)+'</span>'+
   '<span><b>Average:</b> '+esc(avg?avg.toFixed(1):"")+'</span>'+
-  '<span><b>Position:</b> '+esc(d.position||"\u2014")+'</span></div>'+
+  '<span><b>Overall Position:</b> '+esc(overallPos)+'</span></div>'+
   (d.overall_remark?'<p class="sans"><b>Teacher\u2019s comment:</b> '+esc(d.overall_remark)+"</p>":"")+
   '<p class="result-scale sans"><b>Grading scale:</b> A 70\u2013100 &middot; B 60\u201369 &middot; C 50\u201359 &middot; D 45\u201349 &middot; E 40\u201344 &middot; F 0\u201339</p>'+
   "</div>";
@@ -1800,14 +1860,23 @@ function pageMyResults(section){
     if(!shown.length){box.innerHTML=emptyBox("No saved result for that session and term.");return;}
     box.innerHTML=shown.map(function(r){
       var i=rows.indexOf(r);
+      var snap=r.result_snapshot||{};
+      var subs=snap.subjects||[];
+      var avg=subs.length?subs.reduce(function(a,x){return a+(Number(x.total)||0);},0)/subs.length:0;
       return '<div class="card" style="margin-bottom:1rem"><p class="sans"><b>'+
         esc(r.session_name)+" &middot; "+esc(r.term_name)+'</b> <span class="tag">Checked '+
-        esc((r.accessed_at||"").slice(0,10))+'</span></p>'+brandedResultHtml(r.result_snapshot||{})+
-        '<p class="noprint"><button type="button" class="btn" data-print-result="'+i+'">Download / Print Result Sheet</button></p></div>';
+        esc((r.accessed_at||"").slice(0,10))+'</span></p>'+
+        '<p class="sans">'+esc(subs.length)+' subject(s)'+
+        (avg?' &middot; Average '+esc(avg.toFixed(1)):"")+
+        (snap.overall_position?' &middot; Overall Position '+
+          esc(positionLabel(snap.overall_position,snap.class_size)):"")+'</p>'+
+        '<p class="noprint"><button type="button" class="btn" data-open-result="'+i+'">View / Download Result Sheet</button></p></div>';
     }).join("");
-    Array.prototype.forEach.call(box.querySelectorAll("[data-print-result]"),function(b){
+    Array.prototype.forEach.call(box.querySelectorAll("[data-open-result]"),function(b){
       b.addEventListener("click",function(){
-        printResultSheet(rows[Number(b.getAttribute("data-print-result"))].result_snapshot||{});
+        openResultSheet(
+          rows[Number(b.getAttribute("data-open-result"))].result_snapshot||{},
+          "#/portal/"+section,"Back to My Results",false);
       });
     });
   }
@@ -4355,6 +4424,7 @@ function render(){
     case "gallery": return pageGallery();
     case "contact": return pageContact();
     case "results": return pageResults();
+    case "result-sheet": return pageResultSheet();
     case "portal-gateway": return pagePortalGateway();
     case "login": return pageLogin(r[1]);
     case "register": return pageRegister(r[1]);
