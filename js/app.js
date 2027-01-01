@@ -2980,33 +2980,153 @@ function pageEventsAdmin(){
   loadEvents();
 }
 
-/* Super Admin: admin accounts (role changes enforced by RLS + guard trigger) */
+/* Super Admin: admin accounts by email (migration 011 RPCs re-check
+   the super_admin role server-side). Current admins show email, not
+   user ID. Make Admin selects an existing user by email. Create Admin
+   signs the new account up on a SECONDARY Supabase client with its own
+   storage key, so the Super Admin stays signed in on the main client;
+   then make_admin_by_email grants the role. */
 function pageAdmins(){
   portalChrome("admins",'<h2 class="sans">Admin Accounts</h2>'+
-  '<div class="msg info">Only the Super Admin can grant or remove the admin role. The person must first register an account; then paste their user ID from Supabase Authentication to grant admin. Normal admins can never create a Super Admin.</div>'+
-  '<div class="card"><h3>Grant Admin Role</h3><div id="adm-msg2"></div><form id="grant-form"><label>User ID (UUID from Supabase Auth)</label><input id="grant-uid" required><p><button class="btn">Make Admin</button></p></form></div>'+
-  '<h3 class="sans">Current Admins</h3><div id="admin-list">'+emptyBox("Loading...")+"</div>");
+  '<div class="msg info">Only the Super Admin can create admins or grant and remove the admin role. Normal admins can never create a Super Admin.</div>'+
+  '<h3 class="sans">Current Admins</h3><div id="admin-list">'+emptyBox("Loading...")+"</div>"+
+  '<div class="card"><h3>Make Admin</h3><p>Choose a registered user by email to give them the admin role.</p><div id="adm-msg"></div>'+
+  '<form id="grant-form"><label>Search users<input id="grant-search" type="search" placeholder="Type a name or email to filter"></label>'+
+  '<label>User email<select id="grant-email" required><option value="">Loading users...</option></select></label>'+
+  '<p><button class="btn" type="submit" id="grant-btn">Make Admin</button></p></form></div>'+
+  '<div class="card"><h3>Create Admin Account</h3><p>Create a new admin login, then send the email and temporary password to the person. They should change the password after their first sign in.</p><div id="create-msg"></div>'+
+  '<form id="create-form"><label>Full name<input id="create-name" required autocomplete="name"></label>'+
+  '<label>Email<input id="create-email" type="email" required autocomplete="email"></label>'+
+  '<label>Temporary password<input id="create-pass" required minlength="8" autocomplete="new-password"></label>'+
+  '<p><button class="btn alt" type="button" id="create-gen">Generate Password</button> '+
+  '<button class="btn" type="submit" id="create-btn">Create Admin Account</button></p></form>'+
+  '<div id="create-out"></div></div>');
+  var allUsers=[];
+  function setupNote(el){
+    el.innerHTML='<div class="msg err">Admin accounts by email need the latest update (migration 011) run in Supabase first. Run qrc-admin-accounts.sql in the SQL Editor, then refresh this page.</div>';
+  }
+  function roleLabel(r){return r==="super_admin"?"Super Admin":"Admin";}
   function refresh(){
-    sb.from("user_roles").select("user_id,role,created_at").in("role",["admin","super_admin"]).then(function(r){
-      var el=document.getElementById("admin-list");
+    sb.rpc("list_admin_accounts").then(function(r){
+      var el=document.getElementById("admin-list"); if(!el)return;
+      if(r.error){setupNote(el);return;}
       if(!r.data||!r.data.length){el.innerHTML=emptyBox("No admins found.");return;}
-      el.innerHTML='<div class="tablewrap"><table><thead><tr><th>User ID</th><th>Role</th><th>Since</th><th></th></tr></thead><tbody>'+
-      r.data.map(function(x){return "<tr><td>"+esc(x.user_id)+"</td><td>"+esc(x.role)+"</td><td>"+esc((x.created_at||"").slice(0,10))+"</td><td>"+
-        (x.role==="admin"?'<button class="btn small alt" data-revoke="'+esc(x.user_id)+'">Remove Admin</button>':"")+"</td></tr>";}).join("")+"</tbody></table></div>";
+      el.innerHTML='<div class="tablewrap"><table><thead><tr><th>Email</th><th>Name</th><th>Role</th><th>Since</th><th></th></tr></thead><tbody>'+
+      r.data.map(function(x){return "<tr><td>"+esc(x.email)+"</td><td>"+esc(x.full_name||"")+"</td><td>"+esc(roleLabel(x.role))+"</td><td>"+esc((x.created_at||"").slice(0,10))+"</td><td>"+
+        (x.role==="admin"?'<button class="btn small alt" data-revoke="'+esc(x.email)+'">Remove Admin</button>':"")+"</td></tr>";}).join("")+"</tbody></table></div>";
       Array.prototype.forEach.call(el.querySelectorAll("[data-revoke]"),function(b){
         b.addEventListener("click",function(){
-          if(!confirm("Remove admin role from this user?"))return;
-          sb.from("user_roles").delete().eq("user_id",b.getAttribute("data-revoke")).eq("role","admin").then(refresh);
+          var email=b.getAttribute("data-revoke");
+          if(!confirm("Remove admin role from "+email+"?"))return;
+          b.disabled=true;
+          sb.rpc("remove_admin_by_email",{p_email:email}).then(function(res){
+            if(res.error) alert(res.error.message||"Could not remove admin.");
+            refresh(); loadUsers();
+          });
         });
       });
     });
   }
-  refresh();
+  function renderUserOptions(){
+    var sel=document.getElementById("grant-email"); if(!sel)return;
+    var q=(document.getElementById("grant-search").value||"").trim().toLowerCase();
+    var list=allUsers.filter(function(u){
+      var roles=u.roles||[];
+      if(roles.indexOf("admin")>=0||roles.indexOf("super_admin")>=0) return false;
+      return !q||(u.email+" "+(u.full_name||"")).toLowerCase().indexOf(q)>=0;
+    });
+    sel.innerHTML=list.length?'<option value="">Select user email</option>'+list.map(function(u){
+      var roles=(u.roles||[]).join(", ");
+      return '<option value="'+esc(u.email)+'">'+esc(u.email)+
+        (u.full_name?" - "+esc(u.full_name):"")+(roles?" ("+esc(roles)+")":"")+"</option>";
+    }).join(""):'<option value="">No matching users who are not already admin</option>';
+  }
+  function loadUsers(){
+    sb.rpc("list_users_for_admin").then(function(r){
+      var sel=document.getElementById("grant-email"); if(!sel)return;
+      if(r.error){sel.innerHTML='<option value="">Run migration 011 first</option>';return;}
+      allUsers=r.data||[]; renderUserOptions();
+    });
+  }
+  refresh(); loadUsers();
+  document.getElementById("grant-search").addEventListener("input",renderUserOptions);
   document.getElementById("grant-form").addEventListener("submit",function(e){
     e.preventDefault();
-    sb.from("user_roles").insert({user_id:val("grant-uid"),role:"admin",assigned_by:state.user.id}).then(function(r){
-      document.getElementById("adm-msg2").innerHTML=r.error?'<div class="msg err">Could not grant admin. Check the user ID.</div>':'<div class="msg ok">Admin role granted.</div>';
-      if(!r.error){e.target.reset();refresh();}
+    var email=val("grant-email"), msg=document.getElementById("adm-msg"),
+        btn=document.getElementById("grant-btn");
+    if(!email){msg.innerHTML='<div class="msg err">Select a user email first.</div>';return;}
+    btn.disabled=true;
+    sb.rpc("make_admin_by_email",{p_email:email}).then(function(r){
+      btn.disabled=false;
+      if(r.error){msg.innerHTML='<div class="msg err">'+esc(r.error.message||"Could not make admin.")+"</div>";return;}
+      msg.innerHTML='<div class="msg ok">'+esc(email)+" is now an Admin.</div>";
+      refresh(); loadUsers();
+    });
+  });
+  document.getElementById("create-gen").addEventListener("click",function(){
+    var chars="ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789",
+        bytes=new Uint8Array(12), out="";
+    (window.crypto||{}).getRandomValues?crypto.getRandomValues(bytes):
+      bytes.forEach(function(_,i){bytes[i]=Math.floor(Math.random()*256);});
+    bytes.forEach(function(b){out+=chars[b%chars.length];});
+    document.getElementById("create-pass").value="Qrc-"+out;
+  });
+  document.getElementById("create-form").addEventListener("submit",function(e){
+    e.preventDefault();
+    var name=val("create-name"), email=val("create-email").toLowerCase(),
+        pass=document.getElementById("create-pass").value,
+        msg=document.getElementById("create-msg"),
+        out=document.getElementById("create-out"),
+        btn=document.getElementById("create-btn");
+    if(pass.length<8){msg.innerHTML='<div class="msg err">Temporary password must be at least 8 characters.</div>';return;}
+    btn.disabled=true; out.innerHTML="";
+    msg.innerHTML='<div class="msg info">Creating admin account for '+esc(email)+"...</div>";
+    /* Secondary client: own storage key, no persisted session, so the
+       Super Admin session on the main client is untouched. */
+    var anon=window.supabase.createClient(CFG.SUPABASE_URL,CFG.SUPABASE_ANON_KEY,
+      {auth:{persistSession:false,autoRefreshToken:false,storageKey:"qrc-admin-create"}});
+    function finish(existing,needsConfirm){
+      sb.rpc("make_admin_by_email",{p_email:email}).then(function(r){
+        btn.disabled=false;
+        if(anon.auth.signOut) anon.auth.signOut();
+        if(r.error){
+          msg.innerHTML='<div class="msg err">'+esc(r.error.message||"Account created but admin role could not be granted.")+"</div>";
+          return;
+        }
+        msg.innerHTML="";
+        var loginText="QRC Eziowelle Admin Login\nWebsite: "+location.origin+location.pathname+
+          "\nEmail: "+email+(existing?"":"\nTemporary password: "+pass);
+        out.innerHTML='<div class="msg ok"><strong>Admin account ready.</strong> Send these login details to '+esc(name||email)+".</div>"+
+          '<div class="card"><p><strong>Email:</strong> '+esc(email)+"</p>"+
+          (existing
+            ? '<p>This email already had an account, so it was made Admin. Their existing password was not changed; the temporary password above was not set.</p>'
+            : '<p><strong>Temporary password:</strong> '+esc(pass)+"</p>"+
+              (needsConfirm?'<p>A confirmation email was sent. They must confirm the account first, then sign in.</p>':"")+
+              '<p>Ask them to change this password after their first sign in.</p>')+
+          '<p><button class="btn" type="button" id="create-copy">Copy Login Details</button></p></div>';
+        document.getElementById("create-copy").addEventListener("click",function(){
+          var b=this;
+          function done(ok){b.textContent=ok?"Copied":"Copy failed";}
+          if(navigator.clipboard&&navigator.clipboard.writeText)
+            navigator.clipboard.writeText(loginText).then(function(){done(true);},function(){done(false);});
+          else done(false);
+        });
+        e.target.reset(); refresh(); loadUsers();
+      });
+    }
+    anon.auth.signUp({email:email,password:pass,
+      options:{data:{full_name:name,requested_role:"admin"}}}).then(function(r){
+      if(r.error){
+        if(/already|exists|registered/i.test(r.error.message||"")){finish(true,false);return;}
+        btn.disabled=false;
+        msg.innerHTML='<div class="msg err">'+esc(r.error.message||"Could not create account.")+"</div>";
+        return;
+      }
+      /* Supabase hides existing-email signups: user returned with no
+         identities means the account already existed. */
+      var u=r.data&&r.data.user;
+      var existing=!!(u&&u.identities&&u.identities.length===0);
+      finish(existing,!existing&&!(r.data&&r.data.session));
     });
   });
 }
