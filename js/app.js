@@ -1894,7 +1894,7 @@ function pageFees(){
     '<label>Category<select id="rc-category"></select></label>'+
     '<label>Amount (\u20A6)<input id="rc-amount" type="number" min="1" step="any" required></label>'+
     '<label>Date paid<input id="rc-date" type="date" required></label>'+
-    '<label>Transfer reference<input id="rc-ref" maxlength="80"></label>'+
+    '<label>Transfer reference (optional)<input id="rc-ref" placeholder="Leave blank if you do not have one" maxlength="80"></label>'+
     '<label>Receipt photo or file<input id="rc-file" type="file" accept="image/*,.pdf"></label>'+
     '<label>Note (optional)<input id="rc-note" maxlength="200" placeholder="Student name if paying for a child"></label>'+
     '</div><p><button class="btn" type="submit" id="rc-btn">Submit Receipt</button></p></form></div>'+
