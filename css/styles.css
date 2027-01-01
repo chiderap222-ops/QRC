@@ -978,3 +978,10 @@ header.site{position:sticky!important;top:0!important;z-index:70!important}
   .receipt-tick-circle,.receipt-tick-check{animation:none;stroke-dashoffset:0}
   .receipt-pending-dot{animation:none}
 }
+
+/* Subject registration success list (reuses receipt success card) */
+.subject-success-heading{margin:1.2rem 0 .6rem;color:var(--maroon-dark);text-align:left}
+.subject-success-list{list-style:none;margin:0 0 1.4rem;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:.55rem;text-align:left}
+.subject-success-list li{display:flex;align-items:center;gap:.55rem;background:var(--pink);border:1px solid var(--line);border-radius:12px;padding:.65rem .8rem;font-family:'Segoe UI',system-ui,sans-serif;font-weight:600;color:var(--ink)}
+.subject-success-check{flex:0 0 auto;width:22px;height:22px;border-radius:50%;background:#1e7e34;color:#fff;display:grid;place-items:center;font-size:.8rem;line-height:1}
+@media (max-width:520px){.subject-success-list{grid-template-columns:1fr}}

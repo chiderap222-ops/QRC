@@ -2071,6 +2071,52 @@ function pageReceiptSubmitted(){
     '</div></section></div>');
 }
 
+/* Fresh success page after subject registration is saved, listing
+   the registered subjects so the confirmation is unmissable instead
+   of a small note at the top of the registration page. Details are
+   kept in sessionStorage so a refresh still shows them; a direct
+   visit with no recent save shows the same page without invented
+   details. */
+function pageSubjectsRegistered(){
+  var d=null;
+  try{ d=JSON.parse(sessionStorage.getItem("qrc_last_subject_registration")||"null"); }catch(e){ d=null; }
+  var subjects=(d&&Array.isArray(d.subjects))?d.subjects:[];
+  function row(label,value){
+    return value?'<div class="receipt-success-row"><span>'+esc(label)+'</span><b>'+esc(value)+'</b></div>':"";
+  }
+  var details="";
+  if(d){
+    details='<div class="receipt-success-details">'+
+      row("Student",d.studentName)+
+      row("Session / Term",[d.session,d.term].filter(Boolean).join(" \u00b7 "))+
+      row("Subjects registered",String(subjects.length))+
+      '</div>'+
+      (subjects.length
+        ? '<h3 class="sans subject-success-heading">Registered Subjects</h3>'+
+          '<ul class="subject-success-list">'+subjects.map(function(name){
+            return '<li><span class="subject-success-check" aria-hidden="true">&#10003;</span>'+esc(name)+'</li>';
+          }).join("")+'</ul>'
+        : '<p class="receipt-success-text">No subjects are currently selected for this term. '+
+          'Go back to Subject Registration to choose subjects.</p>');
+  }else{
+    details='<p class="receipt-success-text">You can see or change the registered subjects any time '+
+      'on the Subject Registration page.</p>';
+  }
+  portalChrome("subject-registration",
+    '<div class="receipt-success-wrap"><section class="card receipt-success-card" aria-live="polite">'+
+    '<div class="receipt-tick" aria-hidden="true"><svg viewBox="0 0 52 52" focusable="false">'+
+    '<circle class="receipt-tick-circle" cx="26" cy="26" r="24" fill="none"/>'+
+    '<path class="receipt-tick-check" fill="none" d="M14 27l8 8 16-17"/></svg></div>'+
+    '<h2 class="sans receipt-success-title">Subject Registration Saved</h2>'+
+    '<p class="receipt-success-text">Your subject registration has been saved successfully.'+
+    (d&&d.studentName?' The subjects below are now registered for '+esc(d.studentName)+'.':"")+'</p>'+
+    details+
+    '<div class="receipt-success-actions">'+
+    '<a class="btn" href="#/portal/subject-registration">Back to Subject Registration</a>'+
+    '<a class="btn alt" href="#/portal/dashboard">Go to Dashboard</a>'+
+    '</div></section></div>');
+}
+
 function pagePaymentsAdmin(){
   portalChrome("payments-admin",
     '<h2 class="sans">Payments</h2><div id="pay-msg"></div>'+
@@ -2426,7 +2472,7 @@ function pageSubjectRegistration(){
     '<div class="dash-filters"><label>Session<select id="subj-session">'+sessionOptions(admissionSessions()[0])+'</select></label>'+
     '<label>Term<select id="subj-term">'+termOptions("First Term")+'</select></label></div>'+
     '<div id="subj-box">'+emptyBox("Loading...")+"</div>");
-  var settings={}, students=[], targetId=canTeach?null:state.user.id, targetClass=null;
+  var settings={}, students=[], targetId=canTeach?null:state.user.id, targetClass=null, targetName=canTeach?null:((state.profile&&state.profile.full_name)||null);
   function renderSubjects(registered){
     var box=document.getElementById("subj-box"); if(!box) return;
     if(canTeach&&!targetId){box.innerHTML=emptyBox("Select a student to register subjects for them.");return;}
@@ -2470,11 +2516,17 @@ function pageSubjectRegistration(){
       toRemove.forEach(function(r){
         ops.push(sb.from("student_subjects").delete().eq("id",r.id));
       });
+      var savedDetails={
+        subjects:checked.slice(),
+        studentName:canTeach?targetName:null,
+        session:val("subj-session"), term:val("subj-term")
+      };
       Promise.all(ops).then(function(results){
         save.disabled=false;
         var failed=results.filter(function(r){return r&&r.error;})[0];
         if(failed){dashMsg("subj-msg","Could not save registration. "+(failed.error.message||""));return;}
-        dashMsg("subj-msg","Subject registration saved.",true); loadRegistered();
+        try{sessionStorage.setItem("qrc_last_subject_registration",JSON.stringify(savedDetails));}catch(err){}
+        go("portal/subjects-registered");
       },function(err){
         save.disabled=false; dashMsg("subj-msg","Could not save registration. "+(err.message||""));
       });
@@ -2518,6 +2570,7 @@ function pageSubjectRegistration(){
           targetId=sel.value||null;
           var st=students.filter(function(x){return x.user_id===targetId;})[0];
           targetClass=st?st.current_class:null;
+          targetName=st?st.full_name:null;
           loadRegistered();
         });
         renderSubjects([]);
@@ -2588,7 +2641,7 @@ function portalPage(section){
     return;
   }
   section=section||"dashboard";
-  var allowed=section==="fees-submitted"||(PORTAL_NAV[role]||[]).some(function(n){return n[0]===section;});
+  var allowed=section==="fees-submitted"||section==="subjects-registered"||(PORTAL_NAV[role]||[]).some(function(n){return n[0]===section;});
   if(!allowed) section="dashboard";
 
   if(section==="dashboard"){
@@ -2677,6 +2730,7 @@ function portalPage(section){
   if(section==="resources") return pageResources();
   if(section==="online-classes") return pageOnlineClasses();
   if(section==="subject-registration") return pageSubjectRegistration();
+  if(section==="subjects-registered") return pageSubjectsRegistered();
   if(section==="settings"&&isAdmin()) return pageSchoolSettings();
   // Remaining sections: honest placeholder, data model already in SQL.
   var titles={"attendance":"Attendance","results-admin":"Results Administration","content":"Website Content","my-classes":"My Classes","scores":"Enter Scores","timetable":"Timetable","my-attendance":"Attendance","settings":"School Settings","audit":"Audit Logs"};
