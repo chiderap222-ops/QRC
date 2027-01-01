@@ -55,10 +55,9 @@ function chrome(active, body){
   mn.addEventListener("click",function(e){if(e.target.tagName==="A"){mn.classList.remove("open");hb.classList.remove("open");hb.setAttribute("aria-expanded","false");}});}
 }
 function placeholderGallery(n){
-  var labels=["School assembly","Students in class","Sports and games","Chapel and Mass","Cultural day","Graduation"];
-  var out="";
-  for(var i=0;i<(n||6);i++) out+='<div class="ph" role="img" aria-label="Placeholder for school photo: '+labels[i%labels.length]+'">'+labels[i%labels.length]+'<small>School photo to be added from Facebook page / school media</small></div>';
-  return '<div class="gallery">'+out+"</div>";
+  var items=(window.QRC_GALLERY||[]).slice(0,n);
+  if(!items.length) return '<div class="gallery"></div>';
+  return '<div class="gallery">'+items.map(function(g){return '<figure class="ph"><img src="'+g.src+'" alt="'+esc(g.caption)+'" loading="lazy"><figcaption>'+esc(g.caption)+'</figcaption></figure>';}).join("")+"</div>";
 }
 function emptyBox(text){return '<div class="empty">'+esc(text)+"</div>";}
 
@@ -140,7 +139,7 @@ function pageEvents(){
   loadPublicLists();
 }
 function pageGallery(){
-  chrome("gallery",'<section class="block"><h2>Gallery</h2><p>Photos from school life. Images from the school Facebook page will be added here with the school\u2019s permission.</p><div id="gallery-list">'+placeholderGallery(9)+'</div></section>');
+  chrome("gallery",'<section class="block"><h2>Gallery</h2><p>Photos from school life, from the school Facebook page.</p><div id="gallery-list">'+placeholderGallery(12)+'</div></section>');
   if(configured){
     sb.from("gallery_items").select("image_url,caption,category").eq("is_public",true).order("created_at",{ascending:false}).limit(60)
     .then(function(r){
