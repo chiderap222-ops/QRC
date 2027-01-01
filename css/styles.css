@@ -349,3 +349,4 @@ footer.site a:hover{text-decoration:underline}
     color:#fff!important;opacity:1!important;filter:none!important;
   }
 }
+header.site{position:sticky!important;top:0!important;z-index:70!important}
