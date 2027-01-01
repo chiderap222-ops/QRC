@@ -32,6 +32,127 @@ function primaryRole(){
   return null;
 }
 
+
+/* ---------- silent image compression ----------
+   Every user-uploaded picture (admission passport, profile picture
+   for student/teacher/parent/admin) is decoded, centre-cropped,
+   resized and re-encoded as JPEG in the browser BEFORE anything is
+   sent to Supabase storage/database. The original file is never
+   uploaded. Canvas re-encoding also strips EXIF/metadata. This is
+   silent: no progress UI and no message about compression. */
+var IMAGE_MAX_INPUT_BYTES=25*1024*1024;
+function imageFileError(file,label){
+  label=label||"picture";
+  if(!file) return "Please choose a "+label+".";
+  var name=String(file.name||"").toLowerCase(), type=String(file.type||"").toLowerCase();
+  if(type==="image/svg+xml"||/\.svg$/.test(name))
+    return "Please choose a photo (JPEG, PNG or WebP), not an SVG file.";
+  var looksImage=/^image\//.test(type)||/\.(jpe?g|png|webp|gif|bmp|avif|heic|heif)$/.test(name);
+  if(!looksImage) return "The "+label+" must be an image file (JPEG, PNG or WebP).";
+  if(file.size>IMAGE_MAX_INPUT_BYTES)
+    return "That "+label+" is too large. Please choose a photo under 25MB.";
+  if(!file.size) return "That "+label+" appears to be empty. Please choose another photo.";
+  return "";
+}
+function isHeicFile(file){
+  return /heic|heif/.test(String(file&&file.type||"").toLowerCase())||
+    /\.(heic|heif)$/.test(String(file&&file.name||"").toLowerCase());
+}
+function decodeImageFile(file){
+  function viaImage(){
+    return new Promise(function(resolve,reject){
+      var img=new Image(), url=URL.createObjectURL(file);
+      img.onload=function(){URL.revokeObjectURL(url);resolve(img);};
+      img.onerror=function(){URL.revokeObjectURL(url);reject(new Error("decode"));};
+      img.src=url;
+    });
+  }
+  if(window.createImageBitmap){
+    /* imageOrientation:"from-image" applies EXIF rotation where supported */
+    return createImageBitmap(file,{imageOrientation:"from-image"})
+      .catch(function(){return createImageBitmap(file);})
+      .catch(viaImage);
+  }
+  return viaImage();
+}
+function canvasToJpeg(canvas,quality){
+  return new Promise(function(resolve,reject){
+    if(canvas.toBlob){
+      canvas.toBlob(function(blob){
+        if(blob) resolve(blob); else reject(new Error("encode"));
+      },"image/jpeg",quality);
+    }else{
+      try{
+        var data=canvas.toDataURL("image/jpeg",quality), bin=atob(data.split(",")[1]);
+        var bytes=new Uint8Array(bin.length);
+        for(var i=0;i<bin.length;i++) bytes[i]=bin.charCodeAt(i);
+        resolve(new Blob([bytes],{type:"image/jpeg"}));
+      }catch(e){reject(e);}
+    }
+  });
+}
+function drawSquareImage(source,size){
+  var sw=source.naturalWidth||source.width, sh=source.naturalHeight||source.height;
+  var side=Math.min(sw,sh), sx=(sw-side)/2, sy=(sh-side)/2;
+  /* Step down gradually so large phone photos stay sharp at 256/300px */
+  var current=source, cw=side, ch=side, cx=sx, cy=sy;
+  while(cw>size*2){
+    var next=Math.max(size,Math.floor(cw/2));
+    var step=document.createElement("canvas"); step.width=next; step.height=next;
+    var sctx=step.getContext("2d");
+    sctx.imageSmoothingEnabled=true; sctx.imageSmoothingQuality="high";
+    sctx.drawImage(current,cx,cy,cw,ch,0,0,next,next);
+    current=step; cw=next; ch=next; cx=0; cy=0;
+  }
+  var canvas=document.createElement("canvas"); canvas.width=size; canvas.height=size;
+  var ctx=canvas.getContext("2d");
+  ctx.fillStyle="#fff"; ctx.fillRect(0,0,size,size);
+  ctx.imageSmoothingEnabled=true; ctx.imageSmoothingQuality="high";
+  ctx.drawImage(current,cx,cy,cw,ch,0,0,size,size);
+  return canvas;
+}
+/* compressImage(file,{maxSize,quality,targetKB}) -> Promise<Blob JPEG>
+   Square centre crop (passport/avatar), quality steps down, then
+   dimensions step down if needed, until the target size is met. */
+function compressImage(file,opts){
+  opts=opts||{};
+  var maxSize=opts.maxSize||256, startQuality=opts.quality||0.82;
+  var targetBytes=(opts.targetKB||60)*1024, label=opts.label||"picture";
+  var err=imageFileError(file,label);
+  if(err) return Promise.reject(new Error(err));
+  return decodeImageFile(file).then(function(source){
+    var sw=source.naturalWidth||source.width, sh=source.naturalHeight||source.height;
+    if(!sw||!sh) throw new Error("decode");
+    var sizes=[maxSize];
+    [224,192,160,128].forEach(function(n){if(n<maxSize) sizes.push(n);});
+    var qualities=[], q=startQuality;
+    while(q>=0.3){qualities.push(Math.round(q*100)/100); q-=0.1;}
+    var best=null;
+    function trySize(si){
+      var canvas=drawSquareImage(source,sizes[si]);
+      function tryQuality(qi){
+        return canvasToJpeg(canvas,qualities[qi]).then(function(blob){
+          if(!best||blob.size<best.size) best=blob;
+          if(blob.size<=targetBytes) return blob;
+          if(qi<qualities.length-1) return tryQuality(qi+1);
+          if(si<sizes.length-1) return trySize(si+1);
+          return best;
+        });
+      }
+      return tryQuality(0);
+    }
+    return trySize(0).then(function(blob){
+      if(source.close) source.close();
+      return blob;
+    },function(e){if(source.close) source.close(); throw e;});
+  }).catch(function(e){
+    if(e&&e.message&&e.message!=="decode"&&e.message!=="encode") throw e;
+    throw new Error(isHeicFile(file)
+      ? "This phone photo format (HEIC) could not be read here. Please choose a JPEG or PNG version of the photo."
+      : "Could not read that "+label+". Please choose a clear JPEG or PNG photo.");
+  });
+}
+
 /* ---------- public chrome ---------- */
 var NAV=[["","Home"],["about","About"],["academics","Academics"],["admissions","Admissions"],
 ["news","News"],["events","Events"],["gallery","Gallery"],["results","Check Result"],["contact","Contact"]];
@@ -349,8 +470,8 @@ function pageAdmissions(){
       admField("adm-address","Residential address *",'<textarea id="adm-address" required maxlength="500" rows="3" autocomplete="street-address"></textarea>',true)+
     '</div></fieldset>'+
     '<fieldset class="adm-group"><legend>Passport Photograph</legend>'+
-      admField("adm-passport","Passport photograph *",admInput("adm-passport",'type="file" required accept="image/jpeg,image/png,image/webp"')+
-        '<small class="adm-help">Upload a clear passport photograph of the student. It will be resized to 300 &times; 300 and compressed to under 100KB before it is sent. The photograph is stored privately for the school office.</small>',true)+
+      admField("adm-passport","Passport photograph *",admInput("adm-passport",'type="file" required accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif"')+
+        '<small class="adm-help">Upload a clear passport photograph of the student. The photograph is stored privately for the school office.</small>',true)+
       '<div id="adm-passport-preview" class="adm-passport-preview" hidden></div>'+
     '</fieldset>'+
     '<div id="adm-summary" class="adm-summary" hidden></div>'+
@@ -394,8 +515,8 @@ function validateAdmission(){
   var dob=new Date(d.dob+"T00:00:00");
   if(isNaN(dob)||dob>=new Date()) return fail("Please enter a valid date of birth in the past.","adm-dob");
   if(d.phone.replace(/\D/g,"").length<7) return fail("Please enter a valid parent or guardian phone number.","adm-phone");
-  if(!file) return fail("Please upload the student\u2019s passport photograph.","adm-passport");
-  if(!/^image\//.test(file.type||"")) return fail("The passport photograph must be an image file (JPEG, PNG or WebP).","adm-passport");
+  var fileErr=imageFileError(file,"passport photograph");
+  if(fileErr) return fail(file?fileErr:"Please upload the student\u2019s passport photograph.","adm-passport");
   msg.innerHTML="";
   return {data:d,file:file};
 }
@@ -419,35 +540,31 @@ function checkAdmissionDetails(){
   document.getElementById("adm-submit").disabled=false;
   summary.scrollIntoView({behavior:"smooth",block:"center"});
 }
+/* Compressed passport is prepared silently on selection and reused
+   on submit; only the small JPEG blob is ever uploaded. */
+var admPassportCache={file:null,promise:null,url:""};
+function compressedPassport(file){
+  if(admPassportCache.file!==file){
+    admPassportCache.file=file;
+    admPassportCache.promise=compressImage(file,{maxSize:300,quality:0.82,targetKB:80,label:"passport photograph"});
+  }
+  return admPassportCache.promise;
+}
 function previewPassport(){
   var input=document.getElementById("adm-passport"), box=document.getElementById("adm-passport-preview");
   var file=input.files&&input.files[0];
-  if(!file||!/^image\//.test(file.type||"")){box.hidden=true;box.innerHTML="";return;}
-  var url=URL.createObjectURL(file);
-  box.hidden=false;
-  box.innerHTML='<img src="'+url+'" alt="Selected passport photograph preview"><span>'+esc(file.name)+'</span>';
-}
-function compressPassport(file){
-  return new Promise(function(resolve,reject){
-    var img=new Image(), url=URL.createObjectURL(file);
-    img.onload=function(){
-      URL.revokeObjectURL(url);
-      var size=300, canvas=document.createElement("canvas");
-      canvas.width=size; canvas.height=size;
-      var ctx=canvas.getContext("2d"), side=Math.min(img.width,img.height);
-      ctx.fillStyle="#fff"; ctx.fillRect(0,0,size,size);
-      ctx.drawImage(img,(img.width-side)/2,(img.height-side)/2,side,side,0,0,size,size);
-      var qualities=[0.85,0.75,0.65,0.55,0.45,0.35];
-      (function tryQuality(i){
-        canvas.toBlob(function(blob){
-          if(!blob) return reject(new Error("Could not process the passport photograph."));
-          if(blob.size<=100*1024||i>=qualities.length-1) return resolve(blob);
-          tryQuality(i+1);
-        },"image/jpeg",qualities[i]);
-      })(0);
-    };
-    img.onerror=function(){URL.revokeObjectURL(url);reject(new Error("Could not read the passport photograph."));};
-    img.src=url;
+  if(admPassportCache.url){URL.revokeObjectURL(admPassportCache.url);admPassportCache.url="";}
+  admPassportCache.file=null; admPassportCache.promise=null;
+  if(!file||imageFileError(file,"passport photograph")){box.hidden=true;box.innerHTML="";return;}
+  compressedPassport(file).then(function(blob){
+    if(input.files[0]!==file) return;
+    admPassportCache.url=URL.createObjectURL(blob);
+    box.hidden=false;
+    box.innerHTML='<img src="'+admPassportCache.url+'" alt="Selected passport photograph preview"><span>'+esc(file.name)+'</span>';
+  },function(err){
+    if(input.files[0]!==file) return;
+    box.hidden=true;box.innerHTML="";
+    document.getElementById("adm-msg").innerHTML='<div class="msg err">'+esc(err.message)+'</div>';
   });
 }
 function admissionReference(){
@@ -476,7 +593,7 @@ function submitAdmission(e){
   var submit=document.getElementById("adm-submit"), check=document.getElementById("adm-check");
   submit.disabled=true; check.disabled=true; submit.textContent="Submitting...";
   msg.innerHTML='<div class="msg info">Sending your application. Please wait...</div>';
-  var passportPath=null, passportStored=false;
+  var passportPath=null, passportStored=false, passportReadError=null;
   function finish(ok,note){
     submit.textContent="Submit Application"; check.disabled=false;
     if(ok){
@@ -508,7 +625,7 @@ function submitAdmission(e){
       class_applying:d.classApplying,message:details
     }).then(function(r){finish(!r.error,note);},function(){finish(false);});
   }
-  compressPassport(checked.file).then(function(blob){
+  compressedPassport(checked.file).catch(function(err){passportReadError=err;throw err;}).then(function(blob){
     passportPath="admissions/"+admissionUuid()+".jpg";
     return sb.storage.from("student-documents").upload(passportPath,blob,{contentType:"image/jpeg",upsert:false})
       .then(function(r){
@@ -532,6 +649,12 @@ function submitAdmission(e){
       finish(true,passportStored?"":"Please bring the student\u2019s passport photograph to the school office.");
     });
   }).catch(function(){
+    if(passportReadError){
+      submit.textContent="Submit Application";check.disabled=false;submit.disabled=false;
+      msg.innerHTML='<div class="msg err">'+esc(passportReadError.message)+'</div>';
+      document.getElementById("adm-passport").focus();
+      return;
+    }
     /* Before migration 005 is run (new columns / private passport
        upload policy), still save the application in the original
        columns so no application is lost. */
@@ -704,40 +827,83 @@ function loadParentReviews(){
     ["pointerup","pointercancel","pointerleave","touchend","touchcancel"].forEach(function(t){car.addEventListener(t,function(){car.classList.remove("paused");},{passive:true});});
   });
 }
-/* Profile picture: resize/compress in browser, upload to
-   school-media/avatars/<uid>/avatar.jpg, save profiles.avatar_url.
+/* Profile picture for every role (student, teacher, parent, admin):
+   silently compressed to a small square JPEG in the browser, then
+   uploaded to school-media/avatars/<uid>/avatar.jpg and saved as
+   profiles.avatar_url. Original file is never uploaded.
    Returns a Promise of the public URL (cache-busted). */
 function uploadAvatar(file,userId){
-  return new Promise(function(resolve,reject){
-    if(!file) return reject(new Error("No picture chosen."));
-    if(!/^image\//.test(file.type||"")) return reject(new Error("Please choose an image file."));
-    var img=new Image(), url=URL.createObjectURL(file);
-    img.onload=function(){
-      URL.revokeObjectURL(url);
-      var size=256, canvas=document.createElement("canvas");
-      canvas.width=size; canvas.height=size;
-      var ctx=canvas.getContext("2d"), side=Math.min(img.width,img.height);
-      ctx.drawImage(img,(img.width-side)/2,(img.height-side)/2,side,side,0,0,size,size);
-      canvas.toBlob(function(blob){
-        if(!blob) return reject(new Error("Could not process that picture."));
-        var path="avatars/"+userId+"/avatar.jpg";
-        sb.storage.from("school-media").upload(path,blob,{contentType:"image/jpeg",upsert:true})
-        .then(function(r){
-          if(r.error) return reject(r.error);
-          var pub=sb.storage.from("school-media").getPublicUrl(path);
-          var publicUrl=(pub.data&&pub.data.publicUrl||"")+"?v="+Date.now();
-          sb.from("profiles").update({avatar_url:publicUrl}).eq("id",userId).then(function(r2){
-            if(r2.error) return reject(r2.error);
-            /* keep the public review card picture in sync */
-            sb.from("parent_reviews").update({avatar_url:publicUrl}).eq("parent_id",userId)
-              .then(function(){resolve(publicUrl);},function(){resolve(publicUrl);});
-          });
-        },reject);
-      },"image/jpeg",0.85);
-    };
-    img.onerror=function(){URL.revokeObjectURL(url);reject(new Error("Could not read that picture."));};
-    img.src=url;
+  return compressImage(file,{maxSize:256,quality:0.82,targetKB:60,label:"profile picture"})
+  .then(function(blob){
+    var path="avatars/"+userId+"/avatar.jpg";
+    return sb.storage.from("school-media").upload(path,blob,{contentType:"image/jpeg",upsert:true})
+    .then(function(r){
+      if(r.error) throw r.error;
+      var pub=sb.storage.from("school-media").getPublicUrl(path);
+      var publicUrl=(pub.data&&pub.data.publicUrl||"")+"?v="+Date.now();
+      return sb.from("profiles").update({avatar_url:publicUrl}).eq("id",userId).then(function(r2){
+        if(r2.error) throw r2.error;
+        /* keep the public review card picture in sync (parents) */
+        return sb.from("parent_reviews").update({avatar_url:publicUrl}).eq("parent_id",userId)
+          .then(function(){return publicUrl;},function(){return publicUrl;});
+      });
+    });
   });
+}
+/* Shared profile-picture card + silent compressed preview, used by
+   My Profile (all roles) and the parent Write a Review page. */
+function avatarCardHtml(name,avatar){
+  return '<div class="card" style="margin-bottom:1rem"><h3>Profile Picture</h3><div id="avatar-msg"></div>'+
+  '<div class="avatar-row"><span id="avatar-preview">'+avatarHtml(avatar,name,"review-avatar big")+'</span>'+
+  '<span><label for="avatar-file">Choose a picture</label>'+
+  '<input id="avatar-file" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif">'+
+  '<p style="margin:.6rem 0 0"><button class="btn small" type="button" id="avatar-btn">Upload Picture</button></p></span></div></div>';
+}
+function setupAvatarUpload(name,successNote){
+  var input=document.getElementById("avatar-file");
+  if(!input) return;
+  var previewUrl="";
+  input.addEventListener("change",function(){
+    var file=input.files&&input.files[0];
+    if(previewUrl){URL.revokeObjectURL(previewUrl);previewUrl="";}
+    if(!file||imageFileError(file,"profile picture")) return;
+    compressImage(file,{maxSize:256,quality:0.82,targetKB:60,label:"profile picture"})
+    .then(function(blob){
+      if(input.files[0]!==file) return;
+      previewUrl=URL.createObjectURL(blob);
+      document.getElementById("avatar-preview").innerHTML=
+        '<img class="review-avatar big" src="'+previewUrl+'" alt="Selected profile picture preview">';
+    },function(err){
+      if(input.files[0]!==file) return;
+      document.getElementById("avatar-msg").innerHTML='<div class="msg err">'+esc(err.message)+'</div>';
+    });
+  });
+  document.getElementById("avatar-btn").addEventListener("click",function(){
+    var file=input.files&&input.files[0], msg=document.getElementById("avatar-msg"), btn=this;
+    var err=imageFileError(file,"profile picture");
+    if(err){msg.innerHTML='<div class="msg err">'+esc(file?err:"Choose a picture first.")+'</div>';return;}
+    btn.disabled=true; msg.innerHTML='<div class="msg info">Uploading picture...</div>';
+    uploadAvatar(file,state.user.id).then(function(url){
+      btn.disabled=false;
+      if(state.profile) state.profile.avatar_url=url;
+      document.getElementById("avatar-preview").innerHTML=avatarHtml(url,name,"review-avatar big");
+      msg.innerHTML='<div class="msg ok">Profile picture saved.'+(successNote?" "+esc(successNote):"")+'</div>';
+    },function(e){
+      btn.disabled=false;
+      msg.innerHTML='<div class="msg err">Could not upload picture. '+(e&&e.message?esc(e.message):"Please try again.")+'</div>';
+    });
+  });
+}
+function pageProfile(){
+  var name=(state.profile&&state.profile.full_name)||"";
+  var avatar=state.profile&&state.profile.avatar_url;
+  var role=primaryRole();
+  portalChrome("profile",
+    '<h2 class="sans">My Profile</h2>'+
+    '<div class="card" style="margin-bottom:1rem"><p class="sans" style="margin:0"><b>'+esc(name||"QRC user")+'</b><br>'+
+    esc(state.user?state.user.email:"")+'<br><span class="tag">'+esc((role||"").replace("_"," "))+'</span></p></div>'+
+    avatarCardHtml(name,avatar));
+  setupAvatarUpload(name,"");
 }
 
 function loadPublicLists(){
@@ -898,9 +1064,9 @@ function pageRegister(preselected){
   '</div>');
   var chosen="";
   var extras={
-    student:'<label for="reg-admission">Admission number (if you have one)</label><input id="reg-admission" autocomplete="off"><label for="reg-class">Class (e.g. JSS 1, SS 2)</label><input id="reg-class" autocomplete="off">',
-    teacher:'<label for="reg-subject">Subject you teach</label><input id="reg-subject" autocomplete="off">',
-    parent:'<label for="reg-phone">Phone number</label><input id="reg-phone" type="tel" autocomplete="tel"><label for="reg-child">Child admission number (if you know it)</label><input id="reg-child" autocomplete="off"><label for="reg-avatar">Profile picture (optional)</label><input id="reg-avatar" type="file" accept="image/*"><small class="sans">Shown beside your name if you write a parent review. You can also add it later in the Parent Portal.</small>'
+    student:'<label for="reg-admission">Admission number (if you have one)</label><input id="reg-admission" autocomplete="off"><label for="reg-class">Class (e.g. JSS 1, SS 2)</label><input id="reg-class" autocomplete="off"><label for="reg-avatar">Profile picture (optional)</label><input id="reg-avatar" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif"><small class="sans">You can also add it later in your portal under My Profile.</small>',
+    teacher:'<label for="reg-subject">Subject you teach</label><input id="reg-subject" autocomplete="off"><label for="reg-avatar">Profile picture (optional)</label><input id="reg-avatar" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif"><small class="sans">You can also add it later in your portal under My Profile.</small>',
+    parent:'<label for="reg-phone">Phone number</label><input id="reg-phone" type="tel" autocomplete="tel"><label for="reg-child">Child admission number (if you know it)</label><input id="reg-child" autocomplete="off"><label for="reg-avatar">Profile picture (optional)</label><input id="reg-avatar" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif"><small class="sans">Shown beside your name if you write a parent review. You can also add it later in your portal under My Profile.</small>'
   };
   function chooseRole(role){
     if(!extras[role]) return;
@@ -921,6 +1087,11 @@ function pageRegister(preselected){
     if(!chosen){msg.innerHTML='<div class="msg err">Please choose what you want to sign up as: Student, Teacher or Parent.</div>';window.scrollTo(0,0);return;}
     var pass=document.getElementById("reg-pass").value;
     if(pass!==document.getElementById("reg-pass2").value){msg.innerHTML='<div class="msg err">Passwords do not match.</div>';return;}
+    var regAvatar=document.getElementById("reg-avatar");
+    if(regAvatar&&regAvatar.files[0]){
+      var avatarErr=imageFileError(regAvatar.files[0],"profile picture");
+      if(avatarErr){msg.innerHTML='<div class="msg err">'+esc(avatarErr)+'</div>';return;}
+    }
     var meta={full_name:val("reg-name"),requested_role:chosen};
     ["admission","class","subject","phone","child"].forEach(function(k){
       var el=document.getElementById("reg-"+k);if(el&&el.value.trim())meta[k==="child"?"child_admission_number":k]=el.value.trim();
@@ -930,14 +1101,14 @@ function pageRegister(preselected){
       btn.disabled=false;
       if(r.error){msg.innerHTML='<div class="msg err">'+esc(r.error.message||"Registration failed.")+'</div>';return;}
       if(r.data&&r.data.session&&r.data.user){
-        var avatarFile=chosen==="parent"&&document.getElementById("reg-avatar")?document.getElementById("reg-avatar").files[0]:null;
+        var avatarFile=document.getElementById("reg-avatar")?document.getElementById("reg-avatar").files[0]:null;
         sb.from("user_roles").insert({user_id:r.data.user.id,role:chosen}).then(function(){
           msg.innerHTML='<div class="msg ok">Account created. Signing you in...</div>';
           var done=function(){loadSession().then(function(){go("portal");render();});};
           if(avatarFile){uploadAvatar(avatarFile,r.data.user.id).then(done,done);}else{done();}
         });
       }else{
-        msg.innerHTML='<div class="msg ok">Account created as '+esc(chosen)+'. Check your email to confirm your account, then sign in on the Portal Login page.'+(chosen==='parent'?' You can add your profile picture in the Parent Portal after signing in.':'')+'</div>';
+        msg.innerHTML='<div class="msg ok">Account created as '+esc(chosen)+'. Check your email to confirm your account, then sign in on the Portal Login page.'+' You can add your profile picture in your portal under My Profile after signing in.'+'</div>';
         e.target.reset();chosen="";
         Array.prototype.forEach.call(document.querySelectorAll(".rolecard"),function(b){b.classList.remove("on");b.setAttribute("aria-checked","false");});
         document.getElementById("reg-extra").innerHTML="";
@@ -969,11 +1140,11 @@ function loadSession(){
 
 /* ---------- portal ---------- */
 var PORTAL_NAV={
-  super_admin:[["dashboard","Dashboard"],["admins","Admin Accounts"],["codes","Result Codes"],["students","Students"],["teachers","Teachers"],["classes","Classes and Subjects"],["results-admin","Results"],["announcements","Announcements"],["events-admin","Events"],["admissions-admin","Admissions"],["reviews-admin","Parent Reviews"],["settings","School Settings"],["audit","Audit Logs"]],
-  admin:[["dashboard","Dashboard"],["students","Students"],["teachers","Teachers"],["classes","Classes and Subjects"],["attendance","Attendance"],["results-admin","Results"],["announcements","Announcements"],["events-admin","Events"],["admissions-admin","Admissions"],["reviews-admin","Parent Reviews"],["content","Website Content"]],
-  teacher:[["dashboard","Dashboard"],["my-classes","My Classes"],["attendance","Attendance"],["scores","Enter Scores"],["timetable","Timetable"],["announcements","Announcements"]],
-  student:[["dashboard","Dashboard"],["my-results","My Results"],["timetable","Timetable"],["my-attendance","My Attendance"],["announcements","Announcements"]],
-  parent:[["dashboard","My Children"],["child-results","Child Results"],["my-attendance","Attendance"],["announcements","Announcements"],["my-review","Write a Review"]]
+  super_admin:[["dashboard","Dashboard"],["admins","Admin Accounts"],["codes","Result Codes"],["students","Students"],["teachers","Teachers"],["classes","Classes and Subjects"],["results-admin","Results"],["announcements","Announcements"],["events-admin","Events"],["admissions-admin","Admissions"],["reviews-admin","Parent Reviews"],["settings","School Settings"],["audit","Audit Logs"],["profile","My Profile"]],
+  admin:[["dashboard","Dashboard"],["students","Students"],["teachers","Teachers"],["classes","Classes and Subjects"],["attendance","Attendance"],["results-admin","Results"],["announcements","Announcements"],["events-admin","Events"],["admissions-admin","Admissions"],["reviews-admin","Parent Reviews"],["content","Website Content"],["profile","My Profile"]],
+  teacher:[["dashboard","Dashboard"],["my-classes","My Classes"],["attendance","Attendance"],["scores","Enter Scores"],["timetable","Timetable"],["announcements","Announcements"],["profile","My Profile"]],
+  student:[["dashboard","Dashboard"],["my-results","My Results"],["timetable","Timetable"],["my-attendance","My Attendance"],["announcements","Announcements"],["profile","My Profile"]],
+  parent:[["dashboard","My Children"],["child-results","Child Results"],["my-attendance","Attendance"],["announcements","Announcements"],["my-review","Write a Review"],["profile","My Profile"]]
 };
 function portalChrome(active, body){
   var role=primaryRole();
@@ -1085,6 +1256,7 @@ function portalPage(section){
     });
     return;
   }
+  if(section==="profile") return pageProfile();
   if(section==="my-review") return pageMyReview();
   if(section==="reviews-admin") return pageReviewsAdmin();
   if(section==="my-results"||section==="child-results"){
@@ -1104,10 +1276,7 @@ function pageMyReview(){
   portalChrome("my-review",
     '<h2 class="sans">Write a Review</h2>'+
     '<p class="sans">Your review appears in the What Parents Say section on the homepage, with your profile picture, name and star rating. You can edit or delete it any time.</p>'+
-    '<div class="card" style="margin-bottom:1rem"><h3>Profile Picture</h3><div id="avatar-msg"></div>'+
-    '<div class="avatar-row"><span id="avatar-preview">'+avatarHtml(avatar,name,"review-avatar big")+'</span>'+
-    '<span><label for="avatar-file">Choose a picture</label><input id="avatar-file" type="file" accept="image/*">'+
-    '<p style="margin:.6rem 0 0"><button class="btn small" type="button" id="avatar-btn">Upload Picture</button></p></span></div></div>'+
+    avatarCardHtml(name,avatar)+
     '<div class="card"><h3 id="review-form-title">Your Review</h3><div id="review-msg"></div>'+
     '<form id="review-form"><label>Your rating</label>'+
     '<div class="star-pick" role="radiogroup" aria-label="Star rating">'+
@@ -1142,20 +1311,7 @@ function pageMyReview(){
         document.getElementById("review-msg").innerHTML='<div class="msg info">Your review is currently hidden by the school office. Contact the office if you have questions.</div>';
     }
   });
-  document.getElementById("avatar-btn").addEventListener("click",function(){
-    var file=document.getElementById("avatar-file").files[0], msg=document.getElementById("avatar-msg"), btn=this;
-    if(!file){msg.innerHTML='<div class="msg err">Choose a picture first.</div>';return;}
-    btn.disabled=true; msg.innerHTML='<div class="msg info">Uploading picture...</div>';
-    uploadAvatar(file,state.user.id).then(function(url){
-      btn.disabled=false;
-      if(state.profile) state.profile.avatar_url=url;
-      document.getElementById("avatar-preview").innerHTML=avatarHtml(url,name,"review-avatar big");
-      msg.innerHTML='<div class="msg ok">Profile picture saved. It will show beside your review.</div>';
-    },function(err){
-      btn.disabled=false;
-      msg.innerHTML='<div class="msg err">Could not upload picture. '+(err&&err.message?esc(err.message):"Please try again.")+'</div>';
-    });
-  });
+  setupAvatarUpload(name,"It will show beside your review.");
   document.getElementById("review-form").addEventListener("submit",function(e){
     e.preventDefault();
     var msg=document.getElementById("review-msg"), body=val("review-body");
