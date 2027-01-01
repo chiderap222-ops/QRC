@@ -1823,19 +1823,44 @@ function pageMyAttendance(section){
 
 /* ----- Fees and payments ----- */
 function bankDetailsHtml(settings){
-  return '<div class="card" style="margin-bottom:1rem"><h3>Pay by Bank Transfer</h3>'+
-  '<p class="sans">Bank: <b>'+esc(settings.bank_name||"To be confirmed by the school office")+'</b><br>'+
-  'Account number: <b id="bank-acct">'+esc(settings.bank_account_number||"")+'</b> '+
-  (settings.bank_account_number?'<button type="button" class="btn small alt" id="copy-acct">Copy</button>':"")+'<br>'+
-  'Account name: <b>'+esc(settings.bank_account_name||SCHOOL.name)+'</b></p>'+
-  '<p class="sans">After transfer, submit your receipt below so the office can approve it.</p></div>';
+  var bankIcon='<svg class="bank-transfer-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21h18"/><path d="M5 18h14"/><path d="M6 18v-7"/><path d="M10 18v-7"/><path d="M14 18v-7"/><path d="M18 18v-7"/><path d="m12 3 9 5H3l9-5Z"/></svg>';
+  var copyIcon='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
+  return '<div class="bank-transfer-card">'+
+  '<div class="bank-transfer-head">'+bankIcon+'<h3>Transfer to the school account</h3></div>'+
+  '<div class="bank-transfer-rows">'+
+  '<div class="bank-transfer-row"><span class="bank-transfer-label">Bank</span>'+
+  '<span class="bank-transfer-value">'+esc(settings.bank_name||"To be confirmed by the school office")+'</span></div>'+
+  '<div class="bank-transfer-row"><span class="bank-transfer-label">Account number</span>'+
+  '<span class="bank-transfer-value bank-transfer-number-wrap"><span class="bank-transfer-number" id="bank-acct">'+
+  esc(settings.bank_account_number||"To be confirmed")+'</span>'+
+  (settings.bank_account_number
+    ? '<button type="button" class="bank-copy-btn" id="copy-acct" aria-label="Copy account number" title="Copy account number">'+copyIcon+'</button>'
+    : "")+
+  '</span></div>'+
+  '<div class="bank-transfer-row"><span class="bank-transfer-label">Account name</span>'+
+  '<span class="bank-transfer-value">'+esc(settings.bank_account_name||SCHOOL.name)+'</span></div>'+
+  '</div>'+
+  '<p class="bank-transfer-note">After transfer, submit your receipt below so the office can approve it.</p></div>';
 }
 function setupCopyAccount(){
   var b=document.getElementById("copy-acct");
   if(!b) return;
+  var original=b.innerHTML, timer=null;
   b.addEventListener("click",function(){
     var num=document.getElementById("bank-acct").textContent.trim();
-    function done(){b.textContent="Copied";}
+    function done(){
+      b.classList.add("copied");
+      b.setAttribute("aria-label","Account number copied");
+      b.title="Copied";
+      b.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>';
+      clearTimeout(timer);
+      timer=setTimeout(function(){
+        b.classList.remove("copied");
+        b.setAttribute("aria-label","Copy account number");
+        b.title="Copy account number";
+        b.innerHTML=original;
+      },2000);
+    }
     if(navigator.clipboard&&navigator.clipboard.writeText)
       navigator.clipboard.writeText(num).then(done,function(){});
     else{
