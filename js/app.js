@@ -64,7 +64,7 @@ function emptyBox(text){return '<div class="empty">'+esc(text)+"</div>";}
 /* ---------- public pages ---------- */
 function pageHome(){
   chrome("", 
-  '<div class="hero"><div class="motto">'+esc(SCHOOL.motto)+'</div>'+
+  '<div class="hero" style="background-image:linear-gradient(rgba(20,0,10,.62),rgba(20,0,10,.55)),url('+(window.QRC_HERO||"")+')"><div class="motto">'+esc(SCHOOL.motto)+'</div>'+
   '<h1>Welcome to Queen of the Rosary Comprehensive Secondary School, Eziowelle</h1>'+
   '<p>A Catholic secondary school in Idemili North, Anambra State, founded in '+SCHOOL.founded+', forming students in knowledge, discipline and service.</p>'+
   '<div class="cta"><a class="btn sky" href="#/admissions">Admissions</a><a class="btn alt" href="#/about">About the School</a><a class="btn alt" href="#/results">Check Result</a><a class="btn alt" href="#/login">Portal Login</a></div></div>'+
