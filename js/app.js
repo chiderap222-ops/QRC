@@ -258,7 +258,7 @@ function pageHome(){
   '</div>'+
   '<section class="block"><h2>Latest Announcements</h2><div id="home-news">'+emptyBox("Announcements will appear here once published by the school.")+'</div></section>'+
   '<section class="block"><h2>Upcoming Events</h2><div id="home-events">'+emptyBox("No upcoming events published yet.")+'</div></section>'+
-  '<section class="block"><h2>School Life</h2>'+placeholderGallery(6)+'<p><a href="#/gallery">See the full gallery</a></p></section>');
+  '<section class="block"><h2>School Life</h2>'+placeholderGallery(6)+'<p><a class="btn" href="#/gallery">See the Full Gallery</a></p></section>');
   setupHighlightReveal();
   setupGallery();
   loadPublicLists();
