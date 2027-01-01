@@ -292,31 +292,250 @@ function pageAcademics(){
   '<section class="block"><h2>Term Calendar</h2><div id="acad-events">'+emptyBox("Term dates will be published here by the school.")+'</div></section>');
   loadPublicLists();
 }
+function admissionSessions(){
+  var now=new Date(), y=now.getMonth()>=8?now.getFullYear():now.getFullYear()-1, out=[];
+  for(var i=0;i<3;i++) out.push((y+i)+"/"+(y+i+1));
+  return out;
+}
+function admField(id,label,inner,full){
+  return '<div class="adm-field'+(full?' adm-full':'')+'"><label for="'+id+'">'+label+'</label>'+inner+'</div>';
+}
+function admInput(id,attrs){return '<input id="'+id+'" '+(attrs||'')+'>';}
+function admSelect(id,options,attrs){
+  return '<select id="'+id+'" '+(attrs||'')+'><option value="">Select</option>'+
+    options.map(function(o){return '<option value="'+esc(o)+'">'+esc(o)+'</option>';}).join("")+'</select>';
+}
 function pageAdmissions(){
+  var steps=[
+    ["1","Call or Visit","Call the school office or visit us at St Edward\u2019s Catholic Church, Eziowelle, to ask about admission into junior and senior secondary classes."],
+    ["2","Apply Online","Complete the application form below with the student\u2019s details, Science or Arts choice, parent or guardian details and a passport photograph."],
+    ["3","Assessment","The school office will contact the parent or guardian with the next steps, including any assessment and documents required."],
+    ["4","Resume","Successful candidates complete registration as directed by the school office and resume for the session and term applied for."]
+  ];
   chrome("admissions",
-  '<section class="block"><h2>Admissions</h2><p>Admission is open to qualified candidates. The school will confirm classes available, entrance examination dates, requirements and fees. Do not pay any fee to a personal account; confirm payment details directly with the school office.</p></section>'+
-  '<div class="grid">'+
-  '<div class="card"><h3>How to Apply</h3><ol><li>Submit the enquiry form below or visit the school office.</li><li>Obtain and complete the admission form as directed by the school.</li><li>Sit the entrance examination on the announced date.</li><li>Check the admission list and complete registration.</li></ol></div>'+
-  '<div class="card"><h3>Requirements</h3><p>To be confirmed by the school. Typically: previous school result, birth certificate or age declaration, passport photographs and transfer certificate where applicable.</p></div>'+
-  '</div>'+
-  '<div class="formcard" style="margin-left:0"><h3 class="sans">Admission Enquiry</h3><div id="adm-msg"></div>'+
-  '<form id="adm-form"><label for="a-name">Parent / guardian name</label><input id="a-name" required maxlength="120">'+
-  '<label for="a-phone">Phone number</label><input id="a-phone" required maxlength="30" inputmode="tel">'+
-  '<label for="a-child">Child\u2019s name</label><input id="a-child" required maxlength="120">'+
-  '<label for="a-class">Class applying for</label><select id="a-class"><option>JSS1</option><option>JSS2</option><option>JSS3</option><option>SS1</option><option>SS2</option><option>SS3</option></select>'+
-  '<label for="a-note">Message (optional)</label><textarea id="a-note" rows="3" maxlength="1000"></textarea>'+
-  '<p><button class="btn" type="submit">Submit Enquiry</button></p></form></div>');
-  document.getElementById("adm-form").addEventListener("submit", submitAdmission);
+  '<section class="adm-hero"><p class="eyebrow">Admissions</p>'+
+  '<h1>Apply for Admission</h1>'+
+  '<p class="adm-intro">Queen of the Rosary Comprehensive Secondary School, Eziowelle admits students into junior and senior secondary classes (JSS 1 to SS 3). Complete the online application below, or call or visit the school office for guidance. Confirm fees and payment details directly with the school office; do not pay any fee to a personal account.</p></section>'+
+  '<section class="adm-steps" aria-label="How admission works">'+
+    steps.map(function(st,i){
+      return '<article class="adm-step'+(i===3?' adm-step-highlight':'')+'"><span class="adm-step-num" aria-hidden="true">'+st[0]+'</span><h2>'+st[1]+'</h2><p>'+st[2]+'</p></article>';
+    }).join("")+
+  '</section>'+
+  '<section class="adm-form-wrap"><div class="adm-form-card">'+
+  '<div class="adm-form-head"><img class="adm-crest" src="'+(window.QRC_LOGO||"")+'" alt="QRC school crest">'+
+  '<p class="adm-school-name">'+esc(SCHOOL.name)+', Eziowelle</p>'+
+  '<p class="adm-contact-line">'+esc(SCHOOL.place)+' &middot; <a href="tel:'+SCHOOL.phone.replace(/\s/g,"")+'">'+esc(SCHOOL.phone)+'</a></p>'+
+  '<h2>Student Admission Application</h2></div>'+
+  '<div class="adm-notice">Your online application will be received by the school office. The office will contact the parent or guardian on the phone number provided with the next steps. Please check every detail carefully before submitting.</div>'+
+  '<div id="adm-msg" aria-live="polite"></div>'+
+  '<form id="adm-form" novalidate>'+
+    '<fieldset class="adm-group"><legend>Student Details</legend><div class="adm-grid">'+
+      admField("adm-first","First name *",admInput("adm-first",'required maxlength="80" autocomplete="given-name"'))+
+      admField("adm-middle","Middle name",admInput("adm-middle",'maxlength="80" autocomplete="additional-name"'))+
+      admField("adm-last","Last name *",admInput("adm-last",'required maxlength="80" autocomplete="family-name"'))+
+      admField("adm-gender","Gender *",admSelect("adm-gender",["Female","Male"],"required"))+
+      admField("adm-dob","Date of birth *",admInput("adm-dob",'type="date" required'))+
+    '</div></fieldset>'+
+    '<fieldset class="adm-group"><legend>Requested Placement</legend><div class="adm-grid">'+
+      admField("adm-class","Preferred class *",admSelect("adm-class",["JSS 1","JSS 2","JSS 3","SS 1","SS 2","SS 3"],"required"))+
+      admField("adm-track","Science or Arts *",admSelect("adm-track",["Science","Arts"],"required"))+
+      admField("adm-session","Academic session *",admSelect("adm-session",admissionSessions(),"required"))+
+      admField("adm-term","Term *",admSelect("adm-term",["First Term","Second Term","Third Term"],"required"))+
+    '</div></fieldset>'+
+    '<fieldset class="adm-group"><legend>Parent / Guardian Details</legend><div class="adm-grid">'+
+      admField("adm-guardian","Parent / guardian name *",admInput("adm-guardian",'required maxlength="120" autocomplete="name"'))+
+      admField("adm-phone","Phone number *",admInput("adm-phone",'type="tel" required maxlength="30" inputmode="tel" autocomplete="tel"'))+
+      admField("adm-email","Email address",admInput("adm-email",'type="email" maxlength="160" autocomplete="email"'))+
+      admField("adm-address","Residential address *",'<textarea id="adm-address" required maxlength="500" rows="3" autocomplete="street-address"></textarea>',true)+
+    '</div></fieldset>'+
+    '<fieldset class="adm-group"><legend>Passport Photograph</legend>'+
+      admField("adm-passport","Passport photograph *",admInput("adm-passport",'type="file" required accept="image/jpeg,image/png,image/webp"')+
+        '<small class="adm-help">Upload a clear passport photograph of the student. It will be resized to 300 &times; 300 and compressed to under 100KB before it is sent. The photograph is stored privately for the school office.</small>',true)+
+      '<div id="adm-passport-preview" class="adm-passport-preview" hidden></div>'+
+    '</fieldset>'+
+    '<div id="adm-summary" class="adm-summary" hidden></div>'+
+    '<div class="adm-actions">'+
+      '<button class="btn alt" type="button" id="adm-check">Check Details</button>'+
+      '<button class="btn" type="submit" id="adm-submit" disabled>Submit Application</button>'+
+    '</div>'+
+  '</form></div></section>');
+  var form=document.getElementById("adm-form");
+  document.getElementById("adm-check").addEventListener("click",checkAdmissionDetails);
+  form.addEventListener("submit",submitAdmission);
+  form.addEventListener("input",function(){
+    var submit=document.getElementById("adm-submit"), summary=document.getElementById("adm-summary");
+    if(submit&&!submit.disabled){submit.disabled=true;}
+    if(summary&&!summary.hidden) summary.innerHTML='<p class="adm-summary-note">Details changed. Please tap Check Details again before submitting.</p>';
+  });
+  document.getElementById("adm-passport").addEventListener("change",previewPassport);
+}
+function admissionData(){
+  return {
+    first:val("adm-first"),middle:val("adm-middle"),last:val("adm-last"),
+    gender:val("adm-gender"),dob:val("adm-dob"),classApplying:val("adm-class"),
+    track:val("adm-track"),session:val("adm-session"),term:val("adm-term"),
+    guardian:val("adm-guardian"),phone:val("adm-phone"),email:val("adm-email"),
+    address:val("adm-address")
+  };
+}
+function validateAdmission(){
+  var form=document.getElementById("adm-form"), msg=document.getElementById("adm-msg");
+  var d=admissionData(), file=document.getElementById("adm-passport").files[0];
+  function fail(text,id){
+    msg.innerHTML='<div class="msg err">'+esc(text)+'</div>';
+    var el=id&&document.getElementById(id); if(el){el.focus();el.scrollIntoView({behavior:"smooth",block:"center"});}
+    return null;
+  }
+  if(!form.checkValidity()){
+    var bad=form.querySelector(":invalid");
+    return fail("Please complete every required field marked with * correctly.",bad&&bad.id);
+  }
+  if(!d.first||!d.last) return fail("Please enter the student\u2019s first and last names.","adm-first");
+  var dob=new Date(d.dob+"T00:00:00");
+  if(isNaN(dob)||dob>=new Date()) return fail("Please enter a valid date of birth in the past.","adm-dob");
+  if(d.phone.replace(/\D/g,"").length<7) return fail("Please enter a valid parent or guardian phone number.","adm-phone");
+  if(!file) return fail("Please upload the student\u2019s passport photograph.","adm-passport");
+  if(!/^image\//.test(file.type||"")) return fail("The passport photograph must be an image file (JPEG, PNG or WebP).","adm-passport");
+  msg.innerHTML="";
+  return {data:d,file:file};
+}
+function checkAdmissionDetails(){
+  var checked=validateAdmission(); if(!checked) return;
+  var d=checked.data;
+  var rows=[
+    ["Student name",[d.first,d.middle,d.last].filter(Boolean).join(" ")],
+    ["Gender",d.gender],["Date of birth",d.dob],
+    ["Preferred class",d.classApplying],["Science or Arts",d.track],
+    ["Academic session",d.session],["Term",d.term],
+    ["Parent / guardian",d.guardian],["Phone number",d.phone],
+    ["Email address",d.email||"Not provided"],["Residential address",d.address],
+    ["Passport photograph",checked.file.name]
+  ];
+  var summary=document.getElementById("adm-summary");
+  summary.hidden=false;
+  summary.innerHTML='<h3>Check Your Details</h3><dl>'+
+    rows.map(function(r){return '<div><dt>'+esc(r[0])+'</dt><dd>'+esc(r[1])+'</dd></div>';}).join("")+
+    '</dl><p class="adm-summary-note">If everything is correct, tap Submit Application. If anything is wrong, correct it and tap Check Details again.</p>';
+  document.getElementById("adm-submit").disabled=false;
+  summary.scrollIntoView({behavior:"smooth",block:"center"});
+}
+function previewPassport(){
+  var input=document.getElementById("adm-passport"), box=document.getElementById("adm-passport-preview");
+  var file=input.files&&input.files[0];
+  if(!file||!/^image\//.test(file.type||"")){box.hidden=true;box.innerHTML="";return;}
+  var url=URL.createObjectURL(file);
+  box.hidden=false;
+  box.innerHTML='<img src="'+url+'" alt="Selected passport photograph preview"><span>'+esc(file.name)+'</span>';
+}
+function compressPassport(file){
+  return new Promise(function(resolve,reject){
+    var img=new Image(), url=URL.createObjectURL(file);
+    img.onload=function(){
+      URL.revokeObjectURL(url);
+      var size=300, canvas=document.createElement("canvas");
+      canvas.width=size; canvas.height=size;
+      var ctx=canvas.getContext("2d"), side=Math.min(img.width,img.height);
+      ctx.fillStyle="#fff"; ctx.fillRect(0,0,size,size);
+      ctx.drawImage(img,(img.width-side)/2,(img.height-side)/2,side,side,0,0,size,size);
+      var qualities=[0.85,0.75,0.65,0.55,0.45,0.35];
+      (function tryQuality(i){
+        canvas.toBlob(function(blob){
+          if(!blob) return reject(new Error("Could not process the passport photograph."));
+          if(blob.size<=100*1024||i>=qualities.length-1) return resolve(blob);
+          tryQuality(i+1);
+        },"image/jpeg",qualities[i]);
+      })(0);
+    };
+    img.onerror=function(){URL.revokeObjectURL(url);reject(new Error("Could not read the passport photograph."));};
+    img.src=url;
+  });
+}
+function admissionReference(){
+  var chars="ABCDEFGHJKLMNPQRSTUVWXYZ23456789", code="";
+  var buf=new Uint8Array(6);
+  if(window.crypto&&crypto.getRandomValues) crypto.getRandomValues(buf);
+  else for(var i=0;i<6;i++) buf[i]=Math.floor(Math.random()*256);
+  for(var j=0;j<6;j++) code+=chars[buf[j]%chars.length];
+  return "QRC-ADM-"+new Date().getFullYear()+"-"+code;
+}
+function admissionUuid(){
+  if(window.crypto&&crypto.randomUUID) return crypto.randomUUID();
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g,function(c){
+    var r=Math.random()*16|0,v=c==="x"?r:(r&0x3|0x8);return v.toString(16);
+  });
 }
 function submitAdmission(e){
   e.preventDefault();
   var msg=document.getElementById("adm-msg");
-  if(!configured){msg.innerHTML='<div class="msg info">Online submission is not switched on yet. Please contact the school office on '+SCHOOL.phone+' or through the Facebook page.</div>';return;}
-  var row={guardian_name:val("a-name"),phone:val("a-phone"),child_name:val("a-child"),class_applying:val("a-class"),message:val("a-note")};
-  sb.from("admission_applications").insert(row).then(function(r){
-    msg.innerHTML=r.error?'<div class="msg err">Could not submit. Please try again or contact the school office.</div>'
-      :'<div class="msg ok">Thank you. Your enquiry has been received. The school office will contact you.</div>';
-    if(!r.error) e.target.reset();
+  var checked=validateAdmission(); if(!checked) return;
+  if(!configured){
+    msg.innerHTML='<div class="msg info">Online submission is not switched on yet. Please contact the school office on '+esc(SCHOOL.phone)+' or through the Facebook page.</div>';
+    return;
+  }
+  var d=checked.data, reference=admissionReference();
+  var submit=document.getElementById("adm-submit"), check=document.getElementById("adm-check");
+  submit.disabled=true; check.disabled=true; submit.textContent="Submitting...";
+  msg.innerHTML='<div class="msg info">Sending your application. Please wait...</div>';
+  var passportPath=null, passportStored=false;
+  function finish(ok,note){
+    submit.textContent="Submit Application"; check.disabled=false;
+    if(ok){
+      msg.innerHTML='<div class="msg ok"><strong>Application received.</strong> Thank you. Your application reference is <strong>'+esc(reference)+'</strong>. Please keep it safe. The school office will contact the parent or guardian on '+esc(d.phone)+' with the next steps.'+(note?' '+esc(note):'')+'</div>';
+      e.target.reset();
+      var summary=document.getElementById("adm-summary"); summary.hidden=true; summary.innerHTML="";
+      var preview=document.getElementById("adm-passport-preview"); preview.hidden=true; preview.innerHTML="";
+      submit.disabled=true;
+      msg.scrollIntoView({behavior:"smooth",block:"center"});
+    }else{
+      submit.disabled=false;
+      msg.innerHTML='<div class="msg err">Could not submit your application. Please check your connection and try again, or contact the school office on '+esc(SCHOOL.phone)+'.</div>';
+    }
+  }
+  function legacyInsert(note){
+    var details=[
+      "Reference: "+reference,
+      "Student: "+[d.first,d.middle,d.last].filter(Boolean).join(" "),
+      "Gender: "+d.gender,"Date of birth: "+d.dob,
+      "Preferred class: "+d.classApplying,"Science or Arts: "+d.track,
+      "Academic session: "+d.session,"Term: "+d.term,
+      "Guardian email: "+(d.email||"Not provided"),
+      "Residential address: "+d.address,
+      passportPath?("Passport path: "+passportPath):"Passport photograph: to be provided to the school office"
+    ].join("\n");
+    sb.from("admission_applications").insert({
+      guardian_name:d.guardian,phone:d.phone,
+      child_name:[d.first,d.middle,d.last].filter(Boolean).join(" "),
+      class_applying:d.classApplying,message:details
+    }).then(function(r){finish(!r.error,note);},function(){finish(false);});
+  }
+  compressPassport(checked.file).then(function(blob){
+    passportPath="admissions/"+admissionUuid()+".jpg";
+    return sb.storage.from("student-documents").upload(passportPath,blob,{contentType:"image/jpeg",upsert:false})
+      .then(function(r){
+        if(r.error) throw r.error;
+        passportStored=true;
+      });
+  }).then(function(){
+    var row={
+      guardian_name:d.guardian,phone:d.phone,
+      child_name:[d.first,d.middle,d.last].filter(Boolean).join(" "),
+      class_applying:d.classApplying,
+      first_name:d.first,middle_name:d.middle||null,last_name:d.last,
+      gender:d.gender,date_of_birth:d.dob,preferred_class:d.classApplying,
+      science_or_arts:d.track,academic_session:d.session,term:d.term,
+      guardian_email:d.email||null,residential_address:d.address,
+      passport_path:passportStored?passportPath:null,
+      application_reference:reference,status:"new"
+    };
+    return sb.from("admission_applications").insert(row).then(function(r){
+      if(r.error) throw r.error;
+      finish(true,passportStored?"":"Please bring the student\u2019s passport photograph to the school office.");
+    });
+  }).catch(function(){
+    /* Before migration 005 is run (new columns / private passport
+       upload policy), still save the application in the original
+       columns so no application is lost. */
+    legacyInsert(passportStored?"":"Please bring the student\u2019s passport photograph to the school office.");
   });
 }
 function val(id){return document.getElementById(id).value.trim();}
@@ -839,8 +1058,16 @@ function portalPage(section){
     sb.from("admission_applications").select("*").order("created_at",{ascending:false}).limit(100).then(function(r){
       var el=document.getElementById("apps");
       if(!r.data||!r.data.length){el.innerHTML=emptyBox("No admission enquiries yet.");return;}
-      el.innerHTML='<div class="tablewrap"><table><thead><tr><th>Date</th><th>Guardian</th><th>Phone</th><th>Child</th><th>Class</th><th>Status</th></tr></thead><tbody>'+
-        r.data.map(function(a){return "<tr><td>"+esc((a.created_at||"").slice(0,10))+"</td><td>"+esc(a.guardian_name)+"</td><td>"+esc(a.phone)+"</td><td>"+esc(a.child_name)+"</td><td>"+esc(a.class_applying)+"</td><td>"+esc(a.status)+"</td></tr>";}).join("")+"</tbody></table></div>";
+      el.innerHTML='<div class="tablewrap"><table><thead><tr><th>Date</th><th>Reference</th><th>Guardian</th><th>Phone</th><th>Student</th><th>Class</th><th>Science or Arts</th><th>Session / Term</th><th>Passport</th><th>Status</th></tr></thead><tbody>'+
+        r.data.map(function(a){return "<tr><td>"+esc((a.created_at||"").slice(0,10))+"</td><td>"+esc(a.application_reference||"")+"</td><td>"+esc(a.guardian_name)+"</td><td>"+esc(a.phone)+"</td><td>"+esc(a.child_name)+"</td><td>"+esc(a.preferred_class||a.class_applying)+"</td><td>"+esc(a.science_or_arts||"")+"</td><td>"+esc([a.academic_session,a.term].filter(Boolean).join(" / "))+"</td><td>"+(a.passport_path?'<button type="button" class="btn small alt adm-passport-view" data-path="'+esc(a.passport_path)+'">View</button>':"")+"</td><td>"+esc(a.status)+"</td></tr>";}).join("")+"</tbody></table></div>";
+      el.querySelectorAll(".adm-passport-view").forEach(function(btn){
+        btn.addEventListener("click",function(){
+          sb.storage.from("student-documents").createSignedUrl(btn.getAttribute("data-path"),600).then(function(r2){
+            if(r2.data&&r2.data.signedUrl) window.open(r2.data.signedUrl,"_blank","noopener");
+            else alert("Could not open the passport photograph.");
+          });
+        });
+      });
     });
     return;
   }
