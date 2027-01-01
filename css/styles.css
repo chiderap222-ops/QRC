@@ -1003,3 +1003,12 @@ header.site{position:sticky!important;top:0!important;z-index:70!important}
 .assignment-result-cross{stroke:var(--bad);stroke-dasharray:52;stroke-dashoffset:52}
 .assignment-result-error{text-align:left;margin:0 0 1.4rem;overflow-wrap:anywhere}
 .subject-success-check.assignment-result-x{background:var(--bad)}
+
+/* Editable submitted scores + scores submitted result page */
+.score-status-tag{white-space:nowrap}
+.score-status-submitted{background:#e3f2e6;color:#1e7e34}
+.score-status-draft{background:var(--gold-light);color:#7a5a00}
+.score-status-published{background:var(--pink);color:var(--maroon-dark)}
+.score-edited-tag{background:var(--gold-light);color:#7a5a00}
+.scores-result-table{margin:0 0 1.4rem;text-align:left}
+.scores-result-table table{width:100%}

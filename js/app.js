@@ -2921,6 +2921,71 @@ function pageMyClasses(){
     });
 }
 
+
+/* Fresh result page after Submit Scores, so success or failure is
+   unmissable instead of a small note at the top of Enter Scores.
+   Details are kept in sessionStorage so a refresh still shows them. */
+function showScoresResult(details){
+  try{ sessionStorage.setItem("qrc_last_scores_submission",JSON.stringify(details)); }catch(e){}
+  go("portal/scores-submitted");
+}
+function pageScoresSubmitted(){
+  var d=null;
+  try{ d=JSON.parse(sessionStorage.getItem("qrc_last_scores_submission")||"null"); }catch(e){ d=null; }
+  var failed=!!(d&&d.status==="failed");
+  var rows=(d&&Array.isArray(d.students))?d.students:[];
+  function row(label,value){
+    return value?'<div class="receipt-success-row"><span>'+esc(label)+'</span><b>'+esc(value)+'</b></div>':"";
+  }
+  var details="";
+  if(d){
+    details='<div class="receipt-success-details">'+
+      row("Subject",d.subject)+
+      row("Class",d.className||"All classes")+
+      row("Session / Term",[d.session,d.term].filter(Boolean).join(" \u00b7 "))+
+      row(failed?"Students attempted":"Students submitted",rows.length?String(rows.length):"")+
+      row("Edited scores",d.editedCount?String(d.editedCount):"")+
+      row("Incomplete rows not submitted",d.incomplete?String(d.incomplete):"")+
+      '</div>'+
+      (d.error?'<div class="msg err assignment-result-error" role="alert"><strong>Reason:</strong> '+esc(d.error)+'</div>':"")+
+      (rows.length
+        ? '<h3 class="sans subject-success-heading">'+(failed?"Scores Not Submitted":"Submitted Scores")+'</h3>'+
+          '<div class="tablewrap scores-result-table"><table><thead><tr><th>Student</th><th>CA</th>'+
+          '<th>Assignment</th><th>Exam</th><th>Total</th><th>Grade</th></tr></thead><tbody>'+
+          rows.map(function(r){
+            return "<tr><td><b>"+esc(r.name||"Student")+"</b>"+
+              (r.edited?' <span class="tag score-edited-tag">Edited</span>':"")+"</td>"+
+              "<td>"+esc(r.ca)+"</td><td>"+esc(r.assignment)+"</td><td>"+esc(r.exam)+"</td>"+
+              "<td><b>"+esc(r.total)+"</b></td><td>"+esc(r.grade)+"</td></tr>";
+          }).join("")+"</tbody></table></div>"
+        : "");
+  }else{
+    details='<p class="receipt-success-text">Submitted scores stay editable on the Enter Scores page '+
+      'until Admin publishes the results.</p>';
+  }
+  var icon=failed
+    ? '<div class="receipt-tick assignment-result-failed" aria-hidden="true"><svg viewBox="0 0 52 52" focusable="false">'+
+      '<circle class="receipt-tick-circle" cx="26" cy="26" r="24" fill="none"/>'+
+      '<path class="receipt-tick-check assignment-result-cross" fill="none" d="M17 17l18 18M35 17L17 35"/></svg></div>'
+    : '<div class="receipt-tick" aria-hidden="true"><svg viewBox="0 0 52 52" focusable="false">'+
+      '<circle class="receipt-tick-circle" cx="26" cy="26" r="24" fill="none"/>'+
+      '<path class="receipt-tick-check" fill="none" d="M14 27l8 8 16-17"/></svg></div>';
+  portalChrome("scores",
+    '<div class="receipt-success-wrap"><section class="card receipt-success-card" aria-live="polite">'+
+    icon+
+    '<h2 class="sans receipt-success-title">'+(failed?"Scores Submission Failed":"Scores Submitted Successfully")+'</h2>'+
+    '<p class="receipt-success-text">'+(failed
+      ? "The scores were not submitted. Please check the reason below, then go back to Enter Scores and try again."
+      : "Thank you. The scores below have been submitted for Admin to publish. "+
+        "If you made a mistake, you can still edit them on Enter Scores and submit again, "+
+        "as long as the results have not been published yet.")+'</p>'+
+    details+
+    '<div class="receipt-success-actions">'+
+    '<a class="btn" href="#/portal/scores">'+(failed?"Back to Enter Scores to Try Again":"Back to Enter Scores")+'</a>'+
+    '<a class="btn alt" href="#/portal/dashboard">Go to Dashboard</a>'+
+    '</div></section></div>');
+}
+
 function pageEnterScores(){
   portalChrome("scores",
     '<h2 class="sans">Enter Scores</h2><div id="scores-msg" aria-live="polite"></div>'+
@@ -2949,6 +3014,20 @@ function pageEnterScores(){
     tr.querySelector("[data-total]").textContent=total;
     tr.querySelector("[data-grade]").textContent=gradeFor(total);
   }
+  function statusHtml(ex){
+    if(!ex||!ex.status) return '<span class="tag score-status-tag">Not entered</span>';
+    var label=ex.status==="submitted" ? "Submitted \u00b7 Editable"
+      : ex.status==="draft" ? "Draft \u00b7 Editable"
+      : isAdmin() ? "Published \u00b7 Edit returns to Submitted"
+      : "Published \u00b7 Locked";
+    var edited="";
+    if(ex.edited_at){
+      var dt=new Date(ex.edited_at);
+      edited="<br><small>Edited "+esc(isNaN(dt)?ex.edited_at:
+        dt.toLocaleString("en-NG",{day:"numeric",month:"short",hour:"numeric",minute:"2-digit"}))+"</small>";
+    }
+    return '<span class="tag score-status-tag score-status-'+esc(ex.status)+'">'+esc(label)+"</span>"+edited;
+  }
   function renderStudents(){
     var box=document.getElementById("scores-box"); if(!box) return;
     if(!students.length){
@@ -2976,9 +3055,9 @@ function pageEnterScores(){
           "<td>"+input("assignment",scheme.assignment,ex.assignment_score)+"</td>"+
           "<td>"+input("exam",scheme.exam,ex.exam_score)+"</td>"+
           '<td><b data-total>0</b></td><td data-grade></td>'+
-          "<td>"+esc(ex.status||"not entered")+"</td></tr>";
+          "<td>"+statusHtml(ex)+"</td></tr>";
       }).join("")+"</tbody></table></div>"+
-      '<p class="sans">Save Draft keeps partial marks. Submit Scores sends complete marks for Admin to publish. Total can never pass 100.</p>'+
+      '<p class="sans">Save Draft keeps partial marks. Submit Scores sends complete marks for Admin to publish. Submitted scores stay editable here if you made a mistake: change the marks and click Submit Scores again. Once Admin publishes, teachers can no longer edit. Total can never pass 100.</p>'+
       '<p style="display:flex;gap:.6rem;flex-wrap:wrap">'+
       '<button type="button" class="btn alt" id="scores-draft">Save Draft</button>'+
       '<button type="button" class="btn" id="scores-submit">Submit Scores</button></p></div>';
@@ -2993,7 +3072,23 @@ function pageEnterScores(){
   }
   function saveScores(status,btn){
     var subject=val("score-subject"), className=val("score-class")||null;
+    var session=val("score-session"), term=val("score-term");
     var rows=[], incomplete=0, invalid="";
+    function resultDetails(state,error){
+      var list=rows.map(function(row){
+        var total=(row.ca_score||0)+(row.assignment_score||0)+(row.exam_score||0);
+        return {name:row.student_name,ca:row.ca_score,assignment:row.assignment_score,
+          exam:row.exam_score,total:total,grade:gradeFor(total),edited:!!row._edited};
+      });
+      return {status:state,subject:subject,className:className,session:session,term:term,
+        students:list,incomplete:incomplete,
+        editedCount:list.filter(function(r){return r.edited;}).length,
+        error:error||""};
+    }
+    function fail(message){
+      if(status==="submitted") showScoresResult(resultDetails("failed",message));
+      else dashMsg("scores-msg",message);
+    }
     Array.prototype.forEach.call(
       document.querySelectorAll("#scores-box tr[data-student]"),function(tr){
         var uid=tr.getAttribute("data-student");
@@ -3012,50 +3107,65 @@ function pageEnterScores(){
           incomplete++; return;
         }
         if(existing[uid]&&existing[uid].status==="published"&&!isAdmin()) return;
+        var ex=existing[uid]||null;
+        var edited=!!(ex&&ex.status==="submitted"&&(
+          Number(ex.ca_score)!==ca||Number(ex.assignment_score)!==asg||
+          Number(ex.exam_score)!==exam));
         rows.push({
           student_user_id:uid, student_name:st.full_name||null,
           admission_number:st.admission_number||null,
           class_name:className||st.current_class||null,
-          subject_name:subject, session_name:val("score-session"),
-          term_name:val("score-term"),
+          subject_name:subject, session_name:session,
+          term_name:term,
           ca_score:ca, assignment_score:asg, exam_score:exam,
           ca_max:scheme.ca, assignment_max:scheme.assignment, exam_max:scheme.exam,
-          status:existing[uid]&&existing[uid].status==="published"?"published":status,
-          entered_by:state.user.id
+          /* Admin editing a published score sends it back to submitted
+             (database guard does the same); it must be republished. */
+          status:status,
+          entered_by:ex&&ex.entered_by?ex.entered_by:state.user.id,
+          _edited:edited
         });
       });
-    if(invalid){dashMsg("scores-msg",invalid);return;}
+    if(invalid){fail(invalid);return;}
     if(!rows.length){
-      dashMsg("scores-msg",status==="submitted"
-        ? "No complete scores to submit. CA, Assignment and Exam are all needed."
+      fail(status==="submitted"
+        ? "No complete scores to submit. CA, Assignment and Exam are all needed for each student."
         : "Enter at least one mark first.");
       return;
     }
     btn.disabled=true;
     sb.from("subjects").select("id").eq("name",subject).maybeSingle().then(function(r){
+      if(r.error) throw r.error;
       if(r.data) rows.forEach(function(row){row.subject_id=r.data.id;});
       /* Unique index is on lower(subject_name), so save row by row:
-         update the loaded score, insert a new one otherwise. */
+         update the loaded score (draft or submitted, both editable),
+         insert a new one otherwise. .select() exposes silent
+         zero-row saves blocked by row-level security. */
       return Promise.all(rows.map(function(row){
+        var payload=Object.assign({},row); delete payload._edited;
         if(existing[row.student_user_id])
-          return sb.from("student_scores").update(row)
-            .eq("id",existing[row.student_user_id].id);
-        return sb.from("student_scores").insert(row);
+          return sb.from("student_scores").update(payload)
+            .eq("id",existing[row.student_user_id].id).select("id");
+        return sb.from("student_scores").insert(payload).select("id");
       }));
     }).then(function(results){
       btn.disabled=false;
-      var failed=(results||[]).filter(function(x){return x&&x.error;})[0];
-      if(failed) throw failed.error;
+      var failed=(results||[]).filter(function(x){return x&&x.error;});
+      var empty=(results||[]).filter(function(x){return x&&!x.error&&(!x.data||!x.data.length);});
+      if(failed.length) throw failed[0].error;
+      if(empty.length) throw new Error(empty.length+" score(s) could not be saved. "+
+        "They may already be published, or the subject is no longer assigned to you.");
     }).then(function(){
-      dashMsg("scores-msg",
-        (status==="submitted"?"Scores submitted for Admin to publish. ":"Draft saved. ")+
-        rows.length+" student(s) saved."+
-        (incomplete?" "+incomplete+" incomplete row(s) were not submitted.":""),true);
+      if(status==="submitted"){
+        showScoresResult(resultDetails("success",""));
+        return;
+      }
+      dashMsg("scores-msg","Draft saved. "+rows.length+" student(s) saved.",true);
       loadStudents();
     },function(err){
       btn.disabled=false;
-      dashMsg("scores-msg",setupMissing(err)
-        ? "Score entry is not switched on yet. Run migration 012 in Supabase."
+      fail(setupMissing(err)
+        ? "Score entry is not switched on yet. Run migrations 012 and 014 in Supabase."
         : "Could not save scores. "+(err.message||""));
     });
   }
@@ -3297,7 +3407,7 @@ function portalPage(section){
     return;
   }
   section=section||"dashboard";
-  var allowed=section==="fees-submitted"||section==="subjects-registered"||section==="subject-assigned"||(PORTAL_NAV[role]||[]).some(function(n){return n[0]===section;});
+  var allowed=section==="fees-submitted"||section==="subjects-registered"||section==="subject-assigned"||section==="scores-submitted"||(PORTAL_NAV[role]||[]).some(function(n){return n[0]===section;});
   if(!allowed) section="dashboard";
 
   if(section==="dashboard"){
@@ -3365,6 +3475,7 @@ function portalPage(section){
   if(section==="subject-assigned"&&isAdmin()) return pageSubjectAssigned();
   if(section==="my-classes") return pageMyClasses();
   if(section==="scores"&&(hasRole("teacher")||isAdmin())) return pageEnterScores();
+  if(section==="scores-submitted"&&(hasRole("teacher")||isAdmin())) return pageScoresSubmitted();
   if(section==="results-admin"&&isAdmin()) return pageResultsAdmin();
   if(section==="classes"){
     portalChrome(section,'<h2 class="sans">'+"Classes and Subjects"+'</h2><div id="list">'+emptyBox("Loading...")+"</div>"+
