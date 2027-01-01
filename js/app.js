@@ -3281,6 +3281,62 @@ function pageEnterScores(){
   });
 }
 
+/* Fresh result page after Publish Results, so Admin/Super Admin
+   clearly sees publishing succeeded or failed. Details are kept in
+   sessionStorage so a refresh still shows them. */
+function showPublishResult(details){
+  try{ sessionStorage.setItem("qrc_last_publish_result",JSON.stringify(details)); }catch(e){}
+  go("portal/results-published");
+}
+function pageResultsPublished(){
+  var d=null;
+  try{ d=JSON.parse(sessionStorage.getItem("qrc_last_publish_result")||"null"); }catch(e){ d=null; }
+  var failed=!!(d&&d.status==="failed");
+  function row(label,value){
+    return value==null||value===""?""
+      :'<div class="receipt-success-row"><span>'+esc(label)+'</span><b>'+esc(value)+'</b></div>';
+  }
+  var details="";
+  if(d){
+    details='<div class="receipt-success-details">'+
+      row("Session",d.session)+
+      row("Term",d.term)+
+      row("Class",d.className||"All classes")+
+      (failed?"":row("Published subject results",String(d.published||0))+
+        row("Students",String(d.students||0))+
+        row("Skipped (no admission number)",String(d.skipped||0)))+
+      '</div>'+
+      (d.error?'<div class="msg err assignment-result-error" role="alert"><strong>Reason:</strong> '+esc(d.error)+'</div>':"")+
+      (!failed&&d.skipped
+        ? '<div class="msg info assignment-result-error">Skipped scores belong to students without an admission number. Assign admission numbers under Students, then publish again.</div>'
+        : "")+
+      (!failed&&!d.published
+        ? '<div class="msg info assignment-result-error">No submitted scores were ready to publish for this selection. Teachers must submit scores first, then publish again.</div>'
+        : "");
+  }else{
+    details='<p class="receipt-success-text">Published results are available for PIN result checking and student dashboards.</p>';
+  }
+  var icon=failed
+    ? '<div class="receipt-tick assignment-result-failed" aria-hidden="true"><svg viewBox="0 0 52 52" focusable="false">'+
+      '<circle class="receipt-tick-circle" cx="26" cy="26" r="24" fill="none"/>'+
+      '<path class="receipt-tick-check assignment-result-cross" fill="none" d="M17 17l18 18M35 17L17 35"/></svg></div>'
+    : '<div class="receipt-tick" aria-hidden="true"><svg viewBox="0 0 52 52" focusable="false">'+
+      '<circle class="receipt-tick-circle" cx="26" cy="26" r="24" fill="none"/>'+
+      '<path class="receipt-tick-check" fill="none" d="M14 27l8 8 16-17"/></svg></div>';
+  portalChrome("results-admin",
+    '<div class="receipt-success-wrap"><section class="card receipt-success-card" aria-live="polite">'+
+    icon+
+    '<h2 class="sans receipt-success-title">'+(failed?"Results Publishing Failed":"Results Published Successfully")+'</h2>'+
+    '<p class="receipt-success-text">'+(failed
+      ? "The results were not published. Please check the reason below, then go back to Results and try again."
+      : "Students can now check these results with their admission number and result PIN, and signed-in students will see them on their dashboard.")+'</p>'+
+    details+
+    '<div class="receipt-success-actions">'+
+    '<a class="btn" href="#/portal/results-admin">'+(failed?"Back to Results to Try Again":"Back to Results")+'</a>'+
+    '<a class="btn alt" href="#/portal/dashboard">Go to Dashboard</a>'+
+    '</div></section></div>');
+}
+
 function pageResultsAdmin(){
   portalChrome("results-admin",
     '<h2 class="sans">Results</h2><div id="results-msg" aria-live="polite"></div>'+
@@ -3318,27 +3374,32 @@ function pageResultsAdmin(){
   });
   document.getElementById("pub-btn").addEventListener("click",function(){
     var btn=this;
-    if(!confirm("Publish submitted results for "+val("pub-session")+", "+val("pub-term")+
-      (val("pub-class")?", "+val("pub-class"):"")+"? Students will be able to check them with a PIN.")) return;
+    var session=val("pub-session"), term=val("pub-term"), className=val("pub-class")||null;
+    if(!confirm("Publish submitted results for "+session+", "+term+
+      (className?", "+className:"")+"? Students will be able to check them with a PIN.")) return;
     btn.disabled=true;
     sb.rpc("publish_results",{
-      p_session_name:val("pub-session"), p_term_name:val("pub-term"),
-      p_class_name:val("pub-class")||null
+      p_session_name:session, p_term_name:term,
+      p_class_name:className
     }).then(function(r){
       btn.disabled=false;
       if(r.error){
-        dashMsg("results-msg",setupMissing(r.error)
-          ? "Result publishing is not switched on yet. Run migration 012 in Supabase."
-          : "Could not publish results. "+(r.error.message||""));
+        showPublishResult({status:"failed",session:session,term:term,className:className,
+          error:setupMissing(r.error)
+            ? "Result publishing is not switched on yet. Run migration 012 in Supabase."
+            : "Could not publish results. "+(r.error.message||"")});
         return;
       }
       var d=r.data||{};
-      dashMsg("results-msg","Published "+(d.published||0)+" subject result(s) for "+
-        (d.students||0)+" student(s)."+
-        (d.skipped_no_admission_number
-          ? " Skipped "+d.skipped_no_admission_number+" score(s) with no admission number; assign admission numbers under Students, then publish again."
-          : ""),true);
-      loadCounts();
+      showPublishResult({status:"success",session:session,term:term,className:className,
+        published:d.published||0,students:d.students||0,
+        skipped:d.skipped_no_admission_number||0,error:""});
+    },function(err){
+      btn.disabled=false;
+      showPublishResult({status:"failed",session:session,term:term,className:className,
+        error:setupMissing(err)
+          ? "Result publishing is not switched on yet. Run migration 012 in Supabase."
+          : "Could not publish results. "+((err&&err.message)||"")});
     });
   });
   dashSettings().then(function(s){
@@ -3438,7 +3499,7 @@ function portalPage(section){
     return;
   }
   section=section||"dashboard";
-  var allowed=section==="fees-submitted"||section==="subjects-registered"||section==="subject-assigned"||section==="scores-submitted"||(PORTAL_NAV[role]||[]).some(function(n){return n[0]===section;});
+  var allowed=section==="fees-submitted"||section==="subjects-registered"||section==="subject-assigned"||section==="scores-submitted"||section==="results-published"||(PORTAL_NAV[role]||[]).some(function(n){return n[0]===section;});
   if(!allowed) section="dashboard";
 
   if(section==="dashboard"){
@@ -3508,6 +3569,7 @@ function portalPage(section){
   if(section==="scores"&&(hasRole("teacher")||isAdmin())) return pageEnterScores();
   if(section==="scores-submitted"&&(hasRole("teacher")||isAdmin())) return pageScoresSubmitted();
   if(section==="results-admin"&&isAdmin()) return pageResultsAdmin();
+  if(section==="results-published"&&isAdmin()) return pageResultsPublished();
   if(section==="classes"){
     portalChrome(section,'<h2 class="sans">'+"Classes and Subjects"+'</h2><div id="list">'+emptyBox("Loading...")+"</div>"+
       '<p class="sans">Full create and edit screens for this module are in the next build phase. Records already in the database are listed here.</p>');
