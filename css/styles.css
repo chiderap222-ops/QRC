@@ -816,3 +816,36 @@ header.site{position:sticky!important;top:0!important;z-index:70!important}
   .portal>.main .card{padding:1.15rem}
 }
 @media print{.portal-topbar{display:none!important}}
+
+/* Dashboard features: results, fees, resources, classes, subjects */
+.dash-filters{display:flex;gap:1rem;flex-wrap:wrap;margin:1rem 0}
+.dash-filters label{flex:1 1 180px}
+.dash-grid{display:grid;grid-template-columns:1fr 1fr;gap:1rem}
+.dash-grid label{min-width:0}
+.subject-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:.7rem;margin-top:1rem}
+.subject-check{display:flex;gap:.6rem;align-items:flex-start;background:#fff;border:1px solid var(--soft-line);border-radius:13px;padding:.8rem;cursor:pointer;font-family:var(--sans)}
+.subject-check input{width:20px;height:20px;flex:none;margin-top:.15rem;accent-color:#7a1230}
+.subject-check small{display:block;color:var(--muted,#6f5962)}
+.result-sheet{background:#fff;border:2px solid #7a1230;border-radius:18px;padding:1.4rem;margin-top:1rem}
+.result-sheet-head{display:flex;gap:1rem;align-items:center;border-bottom:3px solid #c9a227;padding-bottom:1rem;margin-bottom:1rem}
+.result-crest{width:72px;height:72px;object-fit:contain;flex:none}
+.result-school{font-family:Georgia,serif;font-size:1.35rem;font-weight:700;color:#4a0e1c;line-height:1.25}
+.result-sub{font-family:var(--sans);color:#6f5962;font-size:.9rem}
+.result-title{font-family:var(--sans);font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:#7a1230;margin-top:.35rem}
+.result-meta{display:flex;flex-wrap:wrap;gap:.5rem 1.4rem;margin-bottom:1rem}
+.result-summary{display:flex;flex-wrap:wrap;gap:.5rem 1.6rem;margin-top:1rem;font-size:1.02rem}
+.result-scale{color:#6f5962}
+#print-sheet{display:none}
+@media(max-width:640px){
+  .dash-grid{grid-template-columns:1fr}
+  .dash-filters{flex-direction:column}
+  .result-sheet{padding:1rem}
+  .result-sheet-head{align-items:flex-start}
+  .result-crest{width:54px;height:54px}
+  .result-school{font-size:1.08rem}
+}
+@media print{
+  body.printing-result #app{display:none!important}
+  body.printing-result #print-sheet{display:block!important}
+  #print-sheet .result-sheet{border:none;border-radius:0;margin:0;padding:0}
+}

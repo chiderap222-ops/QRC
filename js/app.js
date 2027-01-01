@@ -1017,18 +1017,24 @@ function pageResults(){
       }
       msg.innerHTML='<div class="msg ok">Result verified.</div>';
       out.innerHTML=renderReport(r.data);
+      var printBtn=document.getElementById("print-result");
+      if(printBtn) printBtn.addEventListener("click",function(){printResultSheet(r.data);});
+      /* Signed-in student: save this result to their dashboard. */
+      if(state.user&&hasRole("student")){
+        sb.rpc("save_result_access",{
+          p_admission_number:r.data.admission_number,
+          p_session_name:r.data.session_name,
+          p_term_name:r.data.term_name
+        }).then(function(sv){
+          if(sv.data) msg.innerHTML='<div class="msg ok">Result verified and saved to your dashboard under My Results.</div>';
+        },function(){});
+      }
     });
   });
 }
 function renderReport(d){
-  var rows=(d.subjects||[]).map(function(s){
-    return "<tr><td>"+esc(s.subject)+"</td><td>"+esc(s.ca)+"</td><td>"+esc(s.exam)+"</td><td>"+esc(s.total)+"</td><td>"+esc(s.grade)+"</td><td>"+esc(s.remark||"")+"</td></tr>";
-  }).join("");
-  return '<div style="margin-top:1.2rem"><h3 class="sans">'+esc(SCHOOL.name)+'</h3>'+
-  '<p class="sans">'+esc(d.student_name||"")+' · '+esc(d.admission_number||"")+' · '+esc(d.class_name||"")+'<br>'+esc(d.session_name||"")+' · '+esc(d.term_name||"")+'</p>'+
-  '<div class="tablewrap"><table><thead><tr><th>Subject</th><th>CA</th><th>Exam</th><th>Total</th><th>Grade</th><th>Remark</th></tr></thead><tbody>'+rows+"</tbody></table></div>"+
-  (d.overall_remark?'<p><b>Overall remark:</b> '+esc(d.overall_remark)+"</p>":"")+
-  '<p class="noprint"><button class="btn small" onclick="window.print()">Print Report Card</button></p></div>';
+  return brandedResultHtml(d)+
+  '<p class="noprint" style="margin-top:1rem"><button type="button" class="btn" id="print-result">Download / Print Result Sheet</button></p>';
 }
 
 
@@ -1420,11 +1426,11 @@ function loadSession(){
 
 /* ---------- portal ---------- */
 var PORTAL_NAV={
-  super_admin:[["dashboard","Dashboard"],["admins","Admin Accounts"],["codes","Result Codes"],["students","Students"],["teachers","Teachers"],["classes","Classes and Subjects"],["results-admin","Results"],["announcements","Announcements"],["events-admin","Events"],["admissions-admin","Admissions"],["reviews-admin","Parent Reviews"],["settings","School Settings"],["audit","Audit Logs"],["profile","My Profile"]],
-  admin:[["dashboard","Dashboard"],["students","Students"],["teachers","Teachers"],["classes","Classes and Subjects"],["attendance","Attendance"],["results-admin","Results"],["announcements","Announcements"],["events-admin","Events"],["admissions-admin","Admissions"],["reviews-admin","Parent Reviews"],["content","Website Content"],["profile","My Profile"]],
-  teacher:[["dashboard","Dashboard"],["my-classes","My Classes"],["attendance","Attendance"],["scores","Enter Scores"],["timetable","Timetable"],["announcements","Announcements"],["profile","My Profile"]],
-  student:[["dashboard","Dashboard"],["my-results","My Results"],["timetable","Timetable"],["my-attendance","My Attendance"],["announcements","Announcements"],["profile","My Profile"]],
-  parent:[["dashboard","My Children"],["child-results","Child Results"],["my-attendance","Attendance"],["announcements","Announcements"],["my-review","Write a Review"],["profile","My Profile"]]
+  super_admin:[["dashboard","Dashboard"],["admins","Admin Accounts"],["codes","Result Codes"],["students","Students"],["teachers","Teachers"],["classes","Classes and Subjects"],["subject-registration","Subject Registration"],["resources","Learning Resources"],["online-classes","Online Classes"],["payments-admin","Payments"],["results-admin","Results"],["announcements","Announcements"],["events-admin","Events"],["admissions-admin","Admissions"],["reviews-admin","Parent Reviews"],["settings","School Settings"],["audit","Audit Logs"],["profile","My Profile"]],
+  admin:[["dashboard","Dashboard"],["students","Students"],["teachers","Teachers"],["classes","Classes and Subjects"],["subject-registration","Subject Registration"],["resources","Learning Resources"],["online-classes","Online Classes"],["payments-admin","Payments"],["attendance","Attendance"],["results-admin","Results"],["announcements","Announcements"],["events-admin","Events"],["admissions-admin","Admissions"],["reviews-admin","Parent Reviews"],["settings","School Settings"],["content","Website Content"],["profile","My Profile"]],
+  teacher:[["dashboard","Dashboard"],["my-classes","My Classes"],["subject-registration","Subject Registration"],["resources","Learning Resources"],["online-classes","Online Classes"],["fees","Fees & Payments"],["attendance","Attendance"],["scores","Enter Scores"],["timetable","Timetable"],["announcements","Announcements"],["profile","My Profile"]],
+  student:[["dashboard","Dashboard"],["my-results","My Results"],["my-attendance","Attendance"],["fees","Fees"],["online-classes","Online Classes"],["resources","Learning Resources"],["subject-registration","Subject Registration"],["timetable","Timetable"],["announcements","Announcements"],["profile","My Profile"]],
+  parent:[["dashboard","My Children"],["child-results","Child Results"],["my-attendance","Attendance"],["fees","Fees"],["resources","Learning Resources"],["online-classes","Online Classes"],["announcements","Announcements"],["my-review","Write a Review"],["profile","My Profile"]]
 };
 function portalChrome(active, body){
   var role=primaryRole();
@@ -1565,6 +1571,941 @@ function pageAdminStudents(){
         }).join("")+'</tbody></table></div>';
     });
 }
+
+/* ---------- dashboard features (migration 008) ----------
+   My Results, Attendance, Fees/Payments, Learning Resources,
+   Online Classes + Assignments, shared Subject Registration.
+   Student and teacher write subject registrations to the same
+   student_subjects table, so whoever registers first, the other
+   sees it already done. Bank details come from school_settings
+   (admin-editable) and reflect on every dashboard. */
+var DASH_SUBJECTS=["English Language","Mathematics","Civic Education","Basic Science","Basic Technology","Social Studies","Christian Religious Studies","Home Economics","Agricultural Science","Computer Studies","Business Studies","French","Igbo Language","Physical and Health Education","Cultural and Creative Arts","Biology","Chemistry","Physics","Further Mathematics","Literature in English","Government","Economics","Geography","History","Financial Accounting","Commerce","Marketing","Technical Drawing","Food and Nutrition","Data Processing"];
+var DASH_CLASSES=["JSS 1","JSS 2","JSS 3","SS 1","SS 2","SS 3"];
+var DASH_TERMS=["First Term","Second Term","Third Term"];
+function money(n){return "\u20A6"+Number(n||0).toLocaleString("en-NG",{maximumFractionDigits:2});}
+function dashSettings(){
+  return sb.from("school_settings").select("*").eq("id",1).maybeSingle()
+    .then(function(r){return r.data||{};},function(){return {};});
+}
+function sessionOptions(sel){
+  return admissionSessions().map(function(s){
+    return '<option'+(s===sel?" selected":"")+'>'+esc(s)+"</option>";}).join("");
+}
+function termOptions(sel){
+  return DASH_TERMS.map(function(t){
+    return '<option'+(t===sel?" selected":"")+'>'+esc(t)+"</option>";}).join("");
+}
+function classOptions(sel,allLabel){
+  return (allLabel?'<option value="">'+esc(allLabel)+"</option>":"")+
+    DASH_CLASSES.map(function(c){
+      return '<option'+(c===sel?" selected":"")+'>'+esc(c)+"</option>";}).join("");
+}
+function subjectOptions(sel){
+  return '<option value="">Select subject</option>'+DASH_SUBJECTS.map(function(s){
+    return '<option'+(s===sel?" selected":"")+'>'+esc(s)+"</option>";}).join("");
+}
+function dashMsg(id,text,ok){
+  var el=document.getElementById(id);
+  if(el) el.innerHTML='<div class="msg '+(ok?"ok":"err")+'">'+esc(text)+"</div>";
+}
+function setupMissing(error){
+  return error&&/relation|does not exist|schema cache|Could not find/i.test(error.message||"");
+}
+function setupNote(){
+  return emptyBox("This section is being set up. Please try again after the school runs the latest update (migration 008).");
+}
+/* Documents upload as-is (max 10MB). Receipt/assignment images are
+   silently resized/compressed first, without cropping the page. */
+function compressImageFit(file,maxDim,targetKB){
+  return decodeImageFile(file).then(function(source){
+    var sw=source.naturalWidth||source.width, sh=source.naturalHeight||source.height;
+    var scale=Math.min(1,maxDim/Math.max(sw,sh));
+    var w=Math.max(1,Math.round(sw*scale)), h=Math.max(1,Math.round(sh*scale));
+    var canvas=document.createElement("canvas"); canvas.width=w; canvas.height=h;
+    var ctx=canvas.getContext("2d");
+    ctx.fillStyle="#fff"; ctx.fillRect(0,0,w,h);
+    ctx.imageSmoothingEnabled=true; ctx.imageSmoothingQuality="high";
+    ctx.drawImage(source,0,0,w,h);
+    if(source.close) source.close();
+    var qualities=[0.82,0.72,0.62,0.52,0.42], best=null;
+    function tryQ(i){
+      return canvasToJpeg(canvas,qualities[i]).then(function(blob){
+        if(!best||blob.size<best.size) best=blob;
+        if(blob.size<=targetKB*1024||i>=qualities.length-1) return best;
+        return tryQ(i+1);
+      });
+    }
+    return tryQ(0);
+  });
+}
+function uploadPrivateFile(file,prefix){
+  if(!file) return Promise.resolve(null);
+  if(file.size>10*1024*1024) return Promise.reject(new Error("File is too large. Please choose a file under 10MB."));
+  var isImage=/^image\//.test(file.type||"")&&!/svg/.test(file.type||"");
+  var prep=isImage
+    ? compressImageFit(file,1400,350).then(function(blob){
+        return {blob:blob,ext:"jpg",type:"image/jpeg"};})
+    : Promise.resolve({blob:file,
+        ext:(String(file.name||"file").split(".").pop()||"bin").toLowerCase().replace(/[^a-z0-9]/g,"")||"bin",
+        type:file.type||"application/octet-stream"});
+  return prep.then(function(p){
+    var path=prefix+"/"+Date.now()+"-"+Math.random().toString(36).slice(2,9)+"."+p.ext;
+    return sb.storage.from("student-documents").upload(path,p.blob,{contentType:p.type,upsert:false})
+      .then(function(r){if(r.error) throw r.error; return path;});
+  });
+}
+function openPrivateFile(path){
+  if(!path) return;
+  sb.storage.from("student-documents").createSignedUrl(path,600).then(function(r){
+    if(r.data&&r.data.signedUrl) window.open(r.data.signedUrl,"_blank","noopener");
+    else alert("Could not open that file. Please try again.");
+  });
+}
+function ownStudentDetails(){
+  return sb.from("student_details").select("*").eq("user_id",state.user.id).maybeSingle()
+    .then(function(r){return r.data||null;},function(){return null;});
+}
+
+/* ----- branded result sheet (check page + dashboard download) ----- */
+function gradeFor(total){
+  total=Number(total);
+  if(isNaN(total)) return "";
+  if(total>=70) return "A"; if(total>=60) return "B"; if(total>=50) return "C";
+  if(total>=45) return "D"; if(total>=40) return "E"; return "F";
+}
+function brandedResultHtml(d){
+  var subjects=d.subjects||[];
+  var totals=subjects.map(function(s){return Number(s.total);}).filter(function(n){return !isNaN(n);});
+  var sum=totals.reduce(function(a,b){return a+b;},0);
+  var avg=totals.length?(sum/totals.length):0;
+  var rows=subjects.map(function(s){
+    return "<tr><td>"+esc(s.subject)+"</td><td>"+esc(s.ca==null?"":s.ca)+"</td><td>"+
+      esc(s.exam==null?"":s.exam)+"</td><td><b>"+esc(s.total==null?"":s.total)+"</b></td><td>"+
+      esc(s.grade||gradeFor(s.total))+"</td><td>"+esc(s.remark||"")+"</td></tr>";
+  }).join("");
+  return '<div class="result-sheet">'+
+  '<div class="result-sheet-head"><img class="result-crest" src="'+(window.QRC_LOGO||"")+'" alt="QRC school crest">'+
+  '<div><div class="result-school">'+esc(SCHOOL.name)+'</div>'+
+  '<div class="result-sub">Eziowelle, Idemili North, Anambra State &middot; '+esc(SCHOOL.motto)+'</div>'+
+  '<div class="result-title">Student Result Sheet</div></div></div>'+
+  '<div class="result-meta sans">'+
+  '<span><b>Student:</b> '+esc(d.student_name||"")+'</span>'+
+  '<span><b>Admission No:</b> '+esc(d.admission_number||"")+'</span>'+
+  '<span><b>Class:</b> '+esc(d.class_name||"")+'</span>'+
+  '<span><b>Session:</b> '+esc(d.session_name||"")+'</span>'+
+  '<span><b>Term:</b> '+esc(d.term_name||"")+'</span></div>'+
+  '<div class="tablewrap"><table><thead><tr><th>Subject</th><th>CA (30)</th><th>Exam (70)</th><th>Total (100)</th><th>Grade</th><th>Remark</th></tr></thead><tbody>'+
+  (rows||'<tr><td colspan="6">No subjects recorded.</td></tr>')+"</tbody></table></div>"+
+  '<div class="result-summary sans"><span><b>Total:</b> '+esc(sum)+'</span>'+
+  '<span><b>Average:</b> '+esc(avg?avg.toFixed(1):"")+'</span>'+
+  '<span><b>Position:</b> '+esc(d.position||"\u2014")+'</span></div>'+
+  (d.overall_remark?'<p class="sans"><b>Teacher\u2019s comment:</b> '+esc(d.overall_remark)+"</p>":"")+
+  '<p class="result-scale sans"><b>Grading scale:</b> A 70\u2013100 &middot; B 60\u201369 &middot; C 50\u201359 &middot; D 45\u201349 &middot; E 40\u201344 &middot; F 0\u201339</p>'+
+  "</div>";
+}
+function printResultSheet(d){
+  var old=document.getElementById("print-sheet");
+  if(old) old.remove();
+  var div=document.createElement("div");
+  div.id="print-sheet";
+  div.innerHTML=brandedResultHtml(d);
+  document.body.appendChild(div);
+  document.body.classList.add("printing-result");
+  function cleanup(){
+    document.body.classList.remove("printing-result");
+    var el=document.getElementById("print-sheet"); if(el) el.remove();
+    window.removeEventListener("afterprint",cleanup);
+  }
+  window.addEventListener("afterprint",cleanup);
+  setTimeout(function(){window.print(); setTimeout(cleanup,800);},60);
+}
+
+/* ----- My Results ----- */
+function pageMyResults(section){
+  portalChrome(section,
+    '<h2 class="sans">'+(section==="child-results"?"Child Results":"My Results")+'</h2>'+
+    '<div class="card" style="margin-bottom:1rem"><p class="sans" style="margin:0">Results you check with a PIN while signed in as the student are saved here, so you can download the school result sheet again any time.</p>'+
+    '<p style="margin:.8rem 0 0"><a class="btn" href="#/results">Check Result with PIN</a></p></div>'+
+    '<div class="dash-filters"><label>Session<select id="res-session"><option value="">All sessions</option>'+sessionOptions("")+'</select></label>'+
+    '<label>Term<select id="res-term"><option value="">All terms</option>'+termOptions("")+'</select></label></div>'+
+    '<div id="my-results-list">'+emptyBox("Loading...")+"</div>");
+  var rows=[];
+  function renderList(){
+    var box=document.getElementById("my-results-list"); if(!box) return;
+    var sess=val("res-session"), term=val("res-term");
+    var shown=rows.filter(function(r){
+      return (!sess||r.session_name===sess)&&(!term||r.term_name===term);});
+    if(!rows.length){
+      box.innerHTML=emptyBox("No saved results yet. Check your result with your PIN and it will appear here for download.");
+      return;
+    }
+    if(!shown.length){box.innerHTML=emptyBox("No saved result for that session and term.");return;}
+    box.innerHTML=shown.map(function(r){
+      var i=rows.indexOf(r);
+      return '<div class="card" style="margin-bottom:1rem"><p class="sans"><b>'+
+        esc(r.session_name)+" &middot; "+esc(r.term_name)+'</b> <span class="tag">Checked '+
+        esc((r.accessed_at||"").slice(0,10))+'</span></p>'+brandedResultHtml(r.result_snapshot||{})+
+        '<p class="noprint"><button type="button" class="btn" data-print-result="'+i+'">Download / Print Result Sheet</button></p></div>';
+    }).join("");
+    Array.prototype.forEach.call(box.querySelectorAll("[data-print-result]"),function(b){
+      b.addEventListener("click",function(){
+        printResultSheet(rows[Number(b.getAttribute("data-print-result"))].result_snapshot||{});
+      });
+    });
+  }
+  document.getElementById("res-session").addEventListener("change",renderList);
+  document.getElementById("res-term").addEventListener("change",renderList);
+  sb.from("student_result_access").select("*").eq("user_id",state.user.id)
+    .order("accessed_at",{ascending:false}).then(function(r){
+      if(r.error){
+        document.getElementById("my-results-list").innerHTML=
+          setupMissing(r.error)?setupNote():emptyBox("Your saved results could not be loaded.");
+        return;
+      }
+      rows=r.data||[]; renderList();
+    });
+}
+
+/* ----- Attendance summary ----- */
+function pageMyAttendance(section){
+  portalChrome(section,'<h2 class="sans">Attendance</h2><div id="att-box">'+emptyBox("Loading...")+"</div>");
+  function show(records,name){
+    var box=document.getElementById("att-box"); if(!box) return;
+    if(!records||!records.length){
+      box.innerHTML=emptyBox("No attendance records yet. Attendance taken by teachers will show here.");
+      return;
+    }
+    var counts={present:0,absent:0,late:0,excused:0};
+    records.forEach(function(r){if(counts[r.status]!=null) counts[r.status]++;});
+    var pct=Math.round(((counts.present+counts.late)/records.length)*100);
+    box.innerHTML=(name?'<p class="sans"><b>'+esc(name)+"</b></p>":"")+
+      statCards([["Days present","att-p"],["Days absent","att-a"],["Late","att-l"],["Attendance","att-pct"]])+
+      '<div class="tablewrap"><table><thead><tr><th>Date</th><th>Status</th><th>Note</th></tr></thead><tbody>'+
+      records.slice(0,60).map(function(r){
+        return "<tr><td>"+esc(r.on_date)+"</td><td>"+esc(r.status)+"</td><td>"+esc(r.note||"")+"</td></tr>";
+      }).join("")+"</tbody></table></div>";
+    document.getElementById("stat-att-p").textContent=counts.present;
+    document.getElementById("stat-att-a").textContent=counts.absent;
+    document.getElementById("stat-att-l").textContent=counts.late;
+    document.getElementById("stat-att-pct").textContent=pct+"%";
+  }
+  function loadForStudent(student){
+    if(!student){
+      document.getElementById("att-box").innerHTML=
+        emptyBox("Your account is not linked to an official student record yet. Please contact the school office so your attendance can show here.");
+      return;
+    }
+    sb.from("attendance_records").select("*").eq("student_id",student.id)
+      .order("on_date",{ascending:false}).limit(200).then(function(r){
+        show(r.data||[],student.full_name);
+      });
+  }
+  if(hasRole("parent")&&!hasRole("student")){
+    sb.from("student_guardians").select("student_id,verified").eq("guardian_id",state.user.id)
+      .eq("verified",true).limit(1).then(function(r){
+        if(!r.data||!r.data.length){loadForStudent(null);return;}
+        sb.from("students").select("id,full_name").eq("id",r.data[0].student_id).maybeSingle()
+          .then(function(r2){loadForStudent(r2.data);});
+      });
+    return;
+  }
+  sb.from("students").select("id,full_name,admission_number").eq("user_id",state.user.id)
+    .maybeSingle().then(function(r){
+      if(r.data){loadForStudent(r.data);return;}
+      ownStudentDetails().then(function(sd){
+        if(!sd||!sd.admission_number){loadForStudent(null);return;}
+        sb.from("students").select("id,full_name,admission_number")
+          .eq("admission_number",sd.admission_number).maybeSingle()
+          .then(function(r2){loadForStudent(r2.data);});
+      });
+    });
+}
+
+/* ----- Fees and payments ----- */
+function bankDetailsHtml(settings){
+  return '<div class="card" style="margin-bottom:1rem"><h3>Pay by Bank Transfer</h3>'+
+  '<p class="sans">Bank: <b>'+esc(settings.bank_name||"To be confirmed by the school office")+'</b><br>'+
+  'Account number: <b id="bank-acct">'+esc(settings.bank_account_number||"")+'</b> '+
+  (settings.bank_account_number?'<button type="button" class="btn small alt" id="copy-acct">Copy</button>':"")+'<br>'+
+  'Account name: <b>'+esc(settings.bank_account_name||SCHOOL.name)+'</b></p>'+
+  '<p class="sans">After transfer, submit your receipt below so the office can approve it.</p></div>';
+}
+function setupCopyAccount(){
+  var b=document.getElementById("copy-acct");
+  if(!b) return;
+  b.addEventListener("click",function(){
+    var num=document.getElementById("bank-acct").textContent.trim();
+    function done(){b.textContent="Copied";}
+    if(navigator.clipboard&&navigator.clipboard.writeText)
+      navigator.clipboard.writeText(num).then(done,function(){});
+    else{
+      var ta=document.createElement("textarea"); ta.value=num;
+      document.body.appendChild(ta); ta.select();
+      try{document.execCommand("copy"); done();}catch(e){}
+      ta.remove();
+    }
+  });
+}
+function pageFees(){
+  portalChrome("fees",'<h2 class="sans">Fees &amp; Payments</h2><div id="fees-msg"></div><div id="fees-box">'+emptyBox("Loading...")+"</div>");
+  Promise.all([dashSettings(),ownStudentDetails()]).then(function(res){
+    var settings=res[0], sd=res[1];
+    var myClass=sd?sd.current_class:null;
+    var sess=settings.current_session||admissionSessions()[0];
+    var term=settings.current_term||"First Term";
+    var box=document.getElementById("fees-box"); if(!box) return;
+    box.innerHTML=bankDetailsHtml(settings)+
+    '<div class="dash-filters"><label>Session<select id="fee-session">'+sessionOptions(sess)+'</select></label>'+
+    '<label>Term<select id="fee-term">'+termOptions(term)+'</select></label></div>'+
+    '<div id="fee-summary">'+emptyBox("Loading fees...")+'</div>'+
+    '<div class="card" style="margin:1rem 0"><h3>Pay Online</h3>'+
+    '<label for="online-fee">What do you want to pay?</label><select id="online-fee"></select>'+
+    '<p><button type="button" class="btn" id="pay-online">Pay Online</button></p>'+
+    '<p class="sans">'+(settings.paystack_public_key
+      ? "You will pay securely with Paystack. The office confirms your payment before it shows as paid."
+      : "Online payment will be enabled by the school soon. Please pay by bank transfer for now.")+'</p></div>'+
+    '<div class="card" style="margin-bottom:1rem"><h3>Submit Transfer Receipt</h3>'+
+    '<form id="receipt-form"><div class="dash-grid">'+
+    '<label>Category<select id="rc-category"></select></label>'+
+    '<label>Amount (\u20A6)<input id="rc-amount" type="number" min="1" step="any" required></label>'+
+    '<label>Date paid<input id="rc-date" type="date" required></label>'+
+    '<label>Transfer reference<input id="rc-ref" maxlength="80"></label>'+
+    '<label>Receipt photo or file<input id="rc-file" type="file" accept="image/*,.pdf"></label>'+
+    '<label>Note (optional)<input id="rc-note" maxlength="200" placeholder="Student name if paying for a child"></label>'+
+    '</div><p><button class="btn" type="submit" id="rc-btn">Submit Receipt</button></p></form></div>'+
+    '<h3 class="sans">Payment History</h3><div id="fee-history">'+emptyBox("Loading...")+"</div>";
+    setupCopyAccount();
+    var feeItems=[], payments=[];
+    function currentFees(){
+      var s=val("fee-session"), t=val("fee-term");
+      return feeItems.filter(function(f){
+        return f.session_name===s&&f.term_name===t&&(!f.class_name||!myClass||f.class_name===myClass);});
+    }
+    function renderFees(){
+      var s=val("fee-session"), t=val("fee-term");
+      var fees=currentFees();
+      var due=fees.reduce(function(a,f){return a+Number(f.amount||0);},0);
+      var mine=payments.filter(function(p){return p.session_name===s&&p.term_name===t;});
+      var paid=mine.filter(function(p){return p.status==="approved"||p.status==="paid";})
+        .reduce(function(a,p){return a+Number(p.amount||0);},0);
+      var opts=fees.map(function(f){
+        return '<option value="'+esc(f.id)+'" data-amount="'+esc(f.amount)+'" data-name="'+esc(f.name)+'">'+
+          esc(f.name)+" \u2014 "+money(f.amount)+"</option>";}).join("");
+      document.getElementById("online-fee").innerHTML=opts||'<option value="">No fees set for this term yet</option>';
+      document.getElementById("rc-category").innerHTML=
+        (fees.map(function(f){return '<option>'+esc(f.name)+"</option>";}).join("")+
+        '<option>School Fees</option><option>Other Payment</option>');
+      document.getElementById("fee-summary").innerHTML=
+        (fees.length
+          ? '<div class="tablewrap"><table><thead><tr><th>Fee</th><th>Class</th><th>Amount</th></tr></thead><tbody>'+
+            fees.map(function(f){return "<tr><td>"+esc(f.name)+"</td><td>"+esc(f.class_name||"All classes")+"</td><td>"+money(f.amount)+"</td></tr>";}).join("")+
+            "</tbody></table></div>"
+          : emptyBox("No fees have been set for "+s+" "+t+" yet. The school office will publish them here."))+
+        statCards([["Total due","fee-due"],["Paid / approved","fee-paid"],["Balance","fee-bal"]]);
+      document.getElementById("stat-fee-due").textContent=money(due);
+      document.getElementById("stat-fee-paid").textContent=money(paid);
+      document.getElementById("stat-fee-bal").textContent=money(Math.max(0,due-paid));
+      var hist=document.getElementById("fee-history");
+      hist.innerHTML=payments.length
+        ? '<div class="tablewrap"><table><thead><tr><th>Date</th><th>Category</th><th>Amount</th><th>Method</th><th>Reference</th><th>Status</th><th>Receipt</th></tr></thead><tbody>'+
+          payments.map(function(p){
+            return "<tr><td>"+esc(p.paid_on||(p.created_at||"").slice(0,10))+"</td><td>"+esc(p.category)+
+            "</td><td>"+money(p.amount)+"</td><td>"+esc(p.method)+"</td><td>"+esc(p.reference||"")+
+            '</td><td><span class="tag'+(p.status==="approved"||p.status==="paid"?"":' rose')+'">'+esc(p.status)+"</span></td>"+
+            "<td>"+(p.receipt_path?'<button type="button" class="btn small alt" data-receipt="'+esc(p.receipt_path)+'">View</button>':"")+"</td></tr>";
+          }).join("")+"</tbody></table></div>"
+        : emptyBox("No payments submitted yet.");
+      Array.prototype.forEach.call(hist.querySelectorAll("[data-receipt]"),function(b){
+        b.addEventListener("click",function(){openPrivateFile(b.getAttribute("data-receipt"));});
+      });
+    }
+    function loadAll(){
+      return Promise.all([
+        sb.from("fee_items").select("*").eq("is_active",true).order("created_at"),
+        sb.from("fee_payments").select("*")
+          .or("student_user_id.eq."+state.user.id+",payer_id.eq."+state.user.id)
+          .order("created_at",{ascending:false}).limit(100)
+      ]).then(function(r){
+        if(r[0].error&&setupMissing(r[0].error)){
+          document.getElementById("fee-summary").innerHTML=setupNote(); return;
+        }
+        feeItems=r[0].data||[]; payments=r[1].data||[]; renderFees();
+      });
+    }
+    document.getElementById("fee-session").addEventListener("change",renderFees);
+    document.getElementById("fee-term").addEventListener("change",renderFees);
+    document.getElementById("receipt-form").addEventListener("submit",function(e){
+      e.preventDefault();
+      var btn=document.getElementById("rc-btn"); btn.disabled=true;
+      var file=document.getElementById("rc-file").files[0];
+      uploadPrivateFile(file,"receipts/"+state.user.id).then(function(path){
+        return sb.from("fee_payments").insert({
+          student_user_id:state.user.id, payer_id:state.user.id,
+          category:val("rc-category"), amount:Number(val("rc-amount")),
+          session_name:val("fee-session"), term_name:val("fee-term"),
+          method:"manual", status:"pending", reference:val("rc-ref")||null,
+          paid_on:val("rc-date")||null, receipt_path:path, note:val("rc-note")||null
+        });
+      }).then(function(r){
+        btn.disabled=false;
+        if(r&&r.error){dashMsg("fees-msg","Could not submit receipt. "+(r.error.message||""));return;}
+        dashMsg("fees-msg","Receipt submitted. The school office will review and approve it.",true);
+        e.target.reset(); loadAll();
+      },function(err){
+        btn.disabled=false;
+        dashMsg("fees-msg","Could not submit receipt. "+(err.message||"Please try again."));
+      });
+    });
+    document.getElementById("pay-online").addEventListener("click",function(){
+      var sel=document.getElementById("online-fee");
+      var opt=sel.options[sel.selectedIndex];
+      if(!opt||!opt.value){dashMsg("fees-msg","No fee is available to pay online for this term yet.");return;}
+      if(!settings.paystack_public_key){
+        dashMsg("fees-msg","Online payment is not enabled yet. Please pay by bank transfer and submit your receipt.");
+        return;
+      }
+      var amount=Number(opt.getAttribute("data-amount"));
+      var reference="QRC-"+Date.now()+"-"+Math.random().toString(36).slice(2,8).toUpperCase();
+      var btn=this; btn.disabled=true;
+      sb.from("fee_payments").insert({
+        student_user_id:state.user.id, payer_id:state.user.id,
+        fee_item_id:opt.value, category:opt.getAttribute("data-name"),
+        amount:amount, session_name:val("fee-session"), term_name:val("fee-term"),
+        method:"online", status:"pending", reference:reference
+      }).then(function(r){
+        if(r.error){btn.disabled=false;dashMsg("fees-msg","Could not start online payment.");return;}
+        function openCheckout(){
+          btn.disabled=false;
+          var handler=window.PaystackPop.setup({
+            key:settings.paystack_public_key,
+            email:state.user.email, amount:Math.round(amount*100),
+            currency:"NGN", ref:reference,
+            callback:function(){
+              dashMsg("fees-msg","Payment received by Paystack. The school office will confirm it and your balance will update.",true);
+              loadAll();
+            },
+            onClose:function(){loadAll();}
+          });
+          handler.openIframe();
+        }
+        if(window.PaystackPop){openCheckout();return;}
+        var s=document.createElement("script");
+        s.src="https://js.paystack.co/v1/inline.js";
+        s.onload=openCheckout;
+        s.onerror=function(){btn.disabled=false;dashMsg("fees-msg","Could not load Paystack. Please pay by bank transfer.");};
+        document.body.appendChild(s);
+      });
+    });
+    loadAll();
+  });
+}
+function pagePaymentsAdmin(){
+  portalChrome("payments-admin",
+    '<h2 class="sans">Payments</h2><div id="pay-msg"></div>'+
+    '<div class="card" style="margin-bottom:1rem"><h3>Set a Fee</h3>'+
+    '<form id="fee-item-form"><div class="dash-grid">'+
+    '<label>Fee name<input id="fi-name" required maxlength="120" placeholder="School Fees"></label>'+
+    '<label>Category<input id="fi-category" maxlength="80" value="School Fees"></label>'+
+    '<label>Class<select id="fi-class">'+classOptions("","All classes")+'</select></label>'+
+    '<label>Amount (\u20A6)<input id="fi-amount" type="number" min="0" step="any" required></label>'+
+    '<label>Session<select id="fi-session">'+sessionOptions(admissionSessions()[0])+'</select></label>'+
+    '<label>Term<select id="fi-term">'+termOptions("First Term")+'</select></label>'+
+    '</div><p><button class="btn">Add Fee</button></p></form><div id="fee-items-list"></div></div>'+
+    '<h3 class="sans">Submitted Payments</h3><div id="payments-list">'+emptyBox("Loading...")+"</div>");
+  function load(){
+    sb.from("fee_items").select("*").order("created_at",{ascending:false}).then(function(r){
+      var el=document.getElementById("fee-items-list"); if(!el) return;
+      if(r.error){el.innerHTML=setupMissing(r.error)?setupNote():emptyBox("Fees could not be loaded.");return;}
+      el.innerHTML=(r.data&&r.data.length)
+        ? '<div class="tablewrap"><table><thead><tr><th>Fee</th><th>Class</th><th>Session / Term</th><th>Amount</th><th>Active</th><th></th></tr></thead><tbody>'+
+          r.data.map(function(f){
+            return "<tr><td>"+esc(f.name)+"</td><td>"+esc(f.class_name||"All")+"</td><td>"+
+            esc(f.session_name+" / "+f.term_name)+"</td><td>"+money(f.amount)+"</td><td>"+
+            (f.is_active?"Yes":"No")+'</td><td><button type="button" class="btn small alt" data-fee-toggle="'+esc(f.id)+'" data-active="'+(f.is_active?"1":"")+'">'+
+            (f.is_active?"Hide":"Show")+"</button></td></tr>";
+          }).join("")+"</tbody></table></div>"
+        : emptyBox("No fees set yet.");
+      Array.prototype.forEach.call(el.querySelectorAll("[data-fee-toggle]"),function(b){
+        b.addEventListener("click",function(){
+          sb.from("fee_items").update({is_active:!b.getAttribute("data-active")})
+            .eq("id",b.getAttribute("data-fee-toggle")).then(load);
+        });
+      });
+    });
+    sb.from("fee_payments").select("*").order("created_at",{ascending:false}).limit(200)
+    .then(function(r){
+      var el=document.getElementById("payments-list"); if(!el) return;
+      if(r.error){el.innerHTML=setupMissing(r.error)?setupNote():emptyBox("Payments could not be loaded.");return;}
+      if(!r.data||!r.data.length){el.innerHTML=emptyBox("No payments submitted yet.");return;}
+      el.innerHTML='<div class="tablewrap"><table><thead><tr><th>Date</th><th>Category</th><th>Amount</th><th>Session / Term</th><th>Method</th><th>Reference</th><th>Status</th><th>Receipt</th><th>Review</th></tr></thead><tbody>'+
+        r.data.map(function(p){
+          return "<tr><td>"+esc(p.paid_on||(p.created_at||"").slice(0,10))+"</td><td>"+esc(p.category)+
+          (p.note?"<br><small>"+esc(p.note)+"</small>":"")+"</td><td>"+money(p.amount)+"</td><td>"+
+          esc(p.session_name+" / "+p.term_name)+"</td><td>"+esc(p.method)+"</td><td>"+esc(p.reference||"")+
+          '</td><td><span class="tag">'+esc(p.status)+"</span></td>"+
+          "<td>"+(p.receipt_path?'<button type="button" class="btn small alt" data-receipt="'+esc(p.receipt_path)+'">View</button>':"")+"</td>"+
+          '<td>'+(p.status==="pending"
+            ? '<button type="button" class="btn small" data-approve="'+esc(p.id)+'">Approve</button> '+
+              '<button type="button" class="btn small alt" data-reject="'+esc(p.id)+'">Reject</button>'
+            : "")+"</td></tr>";
+        }).join("")+"</tbody></table></div>";
+      Array.prototype.forEach.call(el.querySelectorAll("[data-receipt]"),function(b){
+        b.addEventListener("click",function(){openPrivateFile(b.getAttribute("data-receipt"));});
+      });
+      [["data-approve","approved"],["data-reject","rejected"]].forEach(function(pair){
+        Array.prototype.forEach.call(el.querySelectorAll("["+pair[0]+"]"),function(b){
+          b.addEventListener("click",function(){
+            sb.from("fee_payments").update({status:pair[1],reviewed_by:state.user.id})
+              .eq("id",b.getAttribute(pair[0])).then(function(r2){
+                if(r2.error) dashMsg("pay-msg","Could not update that payment.");
+                else{dashMsg("pay-msg","Payment "+pair[1]+".",true);load();}
+              });
+          });
+        });
+      });
+    });
+  }
+  document.getElementById("fee-item-form").addEventListener("submit",function(e){
+    e.preventDefault();
+    sb.from("fee_items").insert({
+      name:val("fi-name"), category:val("fi-category")||"School Fees",
+      class_name:val("fi-class")||null, amount:Number(val("fi-amount")),
+      session_name:val("fi-session"), term_name:val("fi-term"),
+      created_by:state.user.id
+    }).then(function(r){
+      if(r.error){dashMsg("pay-msg","Could not add fee. "+(r.error.message||""));return;}
+      dashMsg("pay-msg","Fee added. Students will see it on their Fees page.",true);
+      e.target.reset(); load();
+    });
+  });
+  load();
+}
+
+/* ----- Learning resources ----- */
+function pageResources(){
+  var canUpload=hasRole("teacher")||isAdmin();
+  portalChrome("resources",
+    '<h2 class="sans">Learning Resources</h2><div id="res-msg"></div>'+
+    (canUpload
+      ? '<div class="card" style="margin-bottom:1rem"><h3>Share a Resource</h3>'+
+        '<form id="resource-form"><div class="dash-grid">'+
+        '<label>Title<input id="lr-title" required maxlength="160"></label>'+
+        '<label>Subject<select id="lr-subject">'+subjectOptions("")+'</select></label>'+
+        '<label>Type<select id="lr-type"><option>Notes</option><option>Past Questions</option><option>Video</option><option>Audio</option><option>Document</option><option>Link</option><option>Other</option></select></label>'+
+        '<label>Class<select id="lr-class">'+classOptions("","All classes")+'</select></label>'+
+        '<label>File<input id="lr-file" type="file"></label>'+
+        '<label>Or link<input id="lr-url" type="url" placeholder="https://"></label>'+
+        '</div><label>Description<textarea id="lr-desc" rows="2" maxlength="1000"></textarea></label>'+
+        '<p><button class="btn" id="lr-btn">Share Resource</button></p></form></div>'
+      : "")+
+    '<div class="dash-filters"><label>Subject<select id="lr-f-subject"><option value="">All subjects</option>'+
+    DASH_SUBJECTS.map(function(s){return "<option>"+esc(s)+"</option>";}).join("")+'</select></label>'+
+    '<label>Type<select id="lr-f-type"><option value="">All types</option><option>Notes</option><option>Past Questions</option><option>Video</option><option>Audio</option><option>Document</option><option>Link</option><option>Other</option></select></label></div>'+
+    '<div id="resources-list">'+emptyBox("Loading...")+"</div>");
+  var rows=[];
+  function renderList(){
+    var box=document.getElementById("resources-list"); if(!box) return;
+    var subj=val("lr-f-subject"), type=val("lr-f-type");
+    var shown=rows.filter(function(r){
+      return (!subj||r.subject_name===subj)&&(!type||r.resource_type===type);});
+    if(!shown.length){box.innerHTML=emptyBox("No learning resources here yet.");return;}
+    box.innerHTML='<div class="grid">'+shown.map(function(r){
+      return '<article class="card"><span class="tag rose">'+esc(r.resource_type)+'</span> '+
+      (r.subject_name?'<span class="tag">'+esc(r.subject_name)+"</span>":"")+
+      "<h3>"+esc(r.title)+"</h3><p>"+esc(r.description||"")+"</p>"+
+      '<p class="sans">'+esc(r.class_name||"All classes")+" &middot; "+esc((r.created_at||"").slice(0,10))+"</p>"+
+      (r.file_path?'<button type="button" class="btn small" data-download="'+esc(r.file_path)+'">Download</button>':"")+
+      (r.external_url?' <a class="btn small alt" target="_blank" rel="noopener" href="'+esc(r.external_url)+'">Open Link</a>':"")+
+      "</article>";
+    }).join("")+"</div>";
+    Array.prototype.forEach.call(box.querySelectorAll("[data-download]"),function(b){
+      b.addEventListener("click",function(){openPrivateFile(b.getAttribute("data-download"));});
+    });
+  }
+  function load(){
+    sb.from("learning_resources").select("*").order("created_at",{ascending:false}).limit(200)
+    .then(function(r){
+      if(r.error){
+        document.getElementById("resources-list").innerHTML=
+          setupMissing(r.error)?setupNote():emptyBox("Resources could not be loaded.");
+        return;
+      }
+      rows=r.data||[]; renderList();
+    });
+  }
+  document.getElementById("lr-f-subject").addEventListener("change",renderList);
+  document.getElementById("lr-f-type").addEventListener("change",renderList);
+  if(canUpload){
+    document.getElementById("resource-form").addEventListener("submit",function(e){
+      e.preventDefault();
+      var btn=document.getElementById("lr-btn"); btn.disabled=true;
+      var file=document.getElementById("lr-file").files[0];
+      uploadPrivateFile(file,"resources/"+state.user.id).then(function(path){
+        return sb.from("learning_resources").insert({
+          title:val("lr-title"), subject_name:val("lr-subject")||null,
+          resource_type:val("lr-type"), class_name:val("lr-class")||null,
+          description:val("lr-desc")||null, file_path:path,
+          external_url:val("lr-url")||null, uploaded_by:state.user.id
+        });
+      }).then(function(r){
+        btn.disabled=false;
+        if(r&&r.error){dashMsg("res-msg","Could not share resource. "+(r.error.message||""));return;}
+        dashMsg("res-msg","Resource shared.",true); e.target.reset(); load();
+      },function(err){
+        btn.disabled=false; dashMsg("res-msg","Could not share resource. "+(err.message||""));
+      });
+    });
+  }
+  load();
+}
+
+/* ----- Online classes + assignments ----- */
+function pageOnlineClasses(){
+  var canTeach=hasRole("teacher")||isAdmin();
+  portalChrome("online-classes",
+    '<h2 class="sans">Online Classes</h2><div id="oc-msg"></div>'+
+    (canTeach
+      ? '<div class="card" style="margin-bottom:1rem"><h3>Schedule an Online Class</h3>'+
+        '<form id="class-form"><div class="dash-grid">'+
+        '<label>Title<input id="oc-title" required maxlength="160"></label>'+
+        '<label>Subject<select id="oc-subject">'+subjectOptions("")+'</select></label>'+
+        '<label>Class<select id="oc-class">'+classOptions("","All classes")+'</select></label>'+
+        '<label>Date and time<input id="oc-when" type="datetime-local" required></label>'+
+        '<label>Join link<input id="oc-url" type="url" placeholder="https://"></label>'+
+        '</div><label>Description<textarea id="oc-desc" rows="2" maxlength="1000"></textarea></label>'+
+        '<p><button class="btn">Schedule Class</button></p></form></div>'+
+        '<div class="card" style="margin-bottom:1rem"><h3>Create Assignment</h3>'+
+        '<form id="assignment-form"><div class="dash-grid">'+
+        '<label>Title<input id="as-title" required maxlength="160"></label>'+
+        '<label>Subject<select id="as-subject">'+subjectOptions("")+'</select></label>'+
+        '<label>Class<select id="as-class">'+classOptions("","All classes")+'</select></label>'+
+        '<label>Due date<input id="as-due" type="datetime-local"></label>'+
+        '<label>Attachment<input id="as-file" type="file"></label>'+
+        '</div><label>Instructions<textarea id="as-desc" rows="3" maxlength="2000"></textarea></label>'+
+        '<p><button class="btn" id="as-btn">Create Assignment</button></p></form></div>'
+      : "")+
+    '<h3 class="sans">Classes</h3><div id="classes-list">'+emptyBox("Loading...")+'</div>'+
+    '<h3 class="sans" style="margin-top:1.6rem">Assignments</h3><div id="assignments-list">'+emptyBox("Loading...")+"</div>"+
+    (canTeach?'<h3 class="sans" style="margin-top:1.6rem">Student Submissions</h3><div id="submissions-list">'+emptyBox("Loading...")+"</div>":""));
+  function fmtWhen(iso){
+    if(!iso) return "";
+    try{return new Date(iso).toLocaleString("en-NG",{timeZone:"Africa/Lagos",
+      day:"numeric",month:"short",year:"numeric",hour:"numeric",minute:"2-digit"});}
+    catch(e){return iso.slice(0,16).replace("T"," ");}
+  }
+  function loadClasses(){
+    sb.from("online_classes").select("*").order("starts_at",{ascending:false}).limit(100)
+    .then(function(r){
+      var box=document.getElementById("classes-list"); if(!box) return;
+      if(r.error){box.innerHTML=setupMissing(r.error)?setupNote():emptyBox("Online classes could not be loaded.");return;}
+      if(!r.data||!r.data.length){box.innerHTML=emptyBox("No online classes scheduled yet.");return;}
+      box.innerHTML='<div class="grid">'+r.data.map(function(c){
+        return '<article class="card"><span class="tag rose">'+esc(c.subject_name||"Class")+"</span>"+
+        "<h3>"+esc(c.title)+'</h3><p class="sans">'+esc(fmtWhen(c.starts_at))+"<br>"+
+        esc(c.class_name||"All classes")+"</p><p>"+esc(c.description||"")+"</p>"+
+        (c.join_url?'<a class="btn small" target="_blank" rel="noopener" href="'+esc(c.join_url)+'">Join Class</a>':"")+
+        "</article>";
+      }).join("")+"</div>";
+    });
+  }
+  function loadAssignments(){
+    Promise.all([
+      sb.from("assignments").select("*").order("created_at",{ascending:false}).limit(100),
+      hasRole("student")
+        ? sb.from("assignment_submissions").select("*").eq("student_user_id",state.user.id)
+        : Promise.resolve({data:[]})
+    ]).then(function(res){
+      var box=document.getElementById("assignments-list"); if(!box) return;
+      var r=res[0];
+      if(r.error){box.innerHTML=setupMissing(r.error)?setupNote():emptyBox("Assignments could not be loaded.");return;}
+      if(!r.data||!r.data.length){box.innerHTML=emptyBox("No assignments yet.");return;}
+      var mine={};
+      (res[1].data||[]).forEach(function(s){mine[s.assignment_id]=s;});
+      box.innerHTML=r.data.map(function(a){
+        var sub=mine[a.id];
+        return '<article class="card" style="margin-bottom:1rem"><span class="tag rose">'+
+        esc(a.subject_name||"Assignment")+'</span> <span class="tag">'+esc(a.class_name||"All classes")+"</span>"+
+        "<h3>"+esc(a.title)+'</h3><p>'+esc(a.instructions||"")+'</p>'+
+        '<p class="sans">'+(a.due_at?"Due: "+esc(fmtWhen(a.due_at)):"")+"</p>"+
+        (a.file_path?'<p><button type="button" class="btn small alt" data-download="'+esc(a.file_path)+'">Download Attachment</button></p>':"")+
+        (hasRole("student")
+          ? (sub
+            ? '<div class="msg ok">Submitted'+(sub.grade?" &middot; Grade: <b>"+esc(sub.grade)+"</b>":"")+
+              (sub.feedback?"<br>Teacher feedback: "+esc(sub.feedback):"")+"</div>"
+            : "")+
+            '<form class="submit-assignment" data-assignment="'+esc(a.id)+'"><div class="dash-grid">'+
+            '<label>Your title<input name="title" maxlength="160"></label>'+
+            '<label>File<input name="file" type="file"></label></div>'+
+            '<label>Message<textarea name="message" rows="3" maxlength="2000"></textarea></label>'+
+            '<p><button class="btn small">'+(sub?"Update Submission":"Submit Assignment")+"</button></p></form>"
+          : "")+
+        "</article>";
+      }).join("");
+      Array.prototype.forEach.call(box.querySelectorAll("[data-download]"),function(b){
+        b.addEventListener("click",function(){openPrivateFile(b.getAttribute("data-download"));});
+      });
+      Array.prototype.forEach.call(box.querySelectorAll(".submit-assignment"),function(form){
+        form.addEventListener("submit",function(e){
+          e.preventDefault();
+          var btn=form.querySelector("button"); btn.disabled=true;
+          var file=form.querySelector('[name="file"]').files[0];
+          uploadPrivateFile(file,"assignments/submissions/"+state.user.id).then(function(path){
+            var payload={
+              assignment_id:form.getAttribute("data-assignment"),
+              student_user_id:state.user.id,
+              title:form.querySelector('[name="title"]').value.trim()||null,
+              message:form.querySelector('[name="message"]').value.trim()||null,
+              status:"submitted"
+            };
+            if(path) payload.file_path=path;
+            return sb.from("assignment_submissions")
+              .upsert(payload,{onConflict:"assignment_id,student_user_id"});
+          }).then(function(r2){
+            btn.disabled=false;
+            if(r2&&r2.error){dashMsg("oc-msg","Could not submit assignment. "+(r2.error.message||""));return;}
+            dashMsg("oc-msg","Assignment submitted.",true); loadAssignments();
+          },function(err){
+            btn.disabled=false; dashMsg("oc-msg","Could not submit assignment. "+(err.message||""));
+          });
+        });
+      });
+    });
+  }
+  function loadSubmissions(){
+    if(!canTeach) return;
+    sb.from("assignment_submissions").select("*").order("created_at",{ascending:false}).limit(200)
+    .then(function(r){
+      var box=document.getElementById("submissions-list"); if(!box) return;
+      if(r.error){box.innerHTML=setupMissing(r.error)?setupNote():emptyBox("Submissions could not be loaded.");return;}
+      if(!r.data||!r.data.length){box.innerHTML=emptyBox("No student submissions yet.");return;}
+      box.innerHTML=r.data.map(function(s){
+        return '<article class="card" style="margin-bottom:1rem"><p class="sans"><b>'+
+        esc(s.title||"Assignment submission")+'</b> <span class="tag">'+esc(s.status)+"</span><br>"+
+        esc((s.created_at||"").slice(0,10))+"</p><p>"+esc(s.message||"")+"</p>"+
+        (s.file_path?'<p><button type="button" class="btn small alt" data-download="'+esc(s.file_path)+'">View File</button></p>':"")+
+        '<form class="grade-form" data-submission="'+esc(s.id)+'"><div class="dash-grid">'+
+        '<label>Grade<input name="grade" maxlength="20" value="'+esc(s.grade||"")+'"></label>'+
+        '<label>Feedback<input name="feedback" maxlength="500" value="'+esc(s.feedback||"")+'"></label></div>'+
+        '<p><button class="btn small">Save Grade</button></p></form></article>';
+      }).join("");
+      Array.prototype.forEach.call(box.querySelectorAll("[data-download]"),function(b){
+        b.addEventListener("click",function(){openPrivateFile(b.getAttribute("data-download"));});
+      });
+      Array.prototype.forEach.call(box.querySelectorAll(".grade-form"),function(form){
+        form.addEventListener("submit",function(e){
+          e.preventDefault();
+          sb.from("assignment_submissions").update({
+            grade:form.querySelector('[name="grade"]').value.trim()||null,
+            feedback:form.querySelector('[name="feedback"]').value.trim()||null,
+            status:"graded"
+          }).eq("id",form.getAttribute("data-submission")).then(function(r2){
+            if(r2.error) dashMsg("oc-msg","Could not save grade.");
+            else{dashMsg("oc-msg","Grade saved. The student will see it.",true);loadSubmissions();}
+          });
+        });
+      });
+    });
+  }
+  if(canTeach){
+    document.getElementById("class-form").addEventListener("submit",function(e){
+      e.preventDefault();
+      sb.from("online_classes").insert({
+        title:val("oc-title"), subject_name:val("oc-subject")||null,
+        class_name:val("oc-class")||null,
+        starts_at:new Date(val("oc-when")).toISOString(),
+        join_url:val("oc-url")||null, description:val("oc-desc")||null,
+        created_by:state.user.id
+      }).then(function(r){
+        if(r.error){dashMsg("oc-msg","Could not schedule class. "+(r.error.message||""));return;}
+        dashMsg("oc-msg","Online class scheduled.",true); e.target.reset(); loadClasses();
+      });
+    });
+    document.getElementById("assignment-form").addEventListener("submit",function(e){
+      e.preventDefault();
+      var btn=document.getElementById("as-btn"); btn.disabled=true;
+      var file=document.getElementById("as-file").files[0];
+      uploadPrivateFile(file,"assignments/"+state.user.id).then(function(path){
+        return sb.from("assignments").insert({
+          title:val("as-title"), subject_name:val("as-subject")||null,
+          class_name:val("as-class")||null,
+          due_at:val("as-due")?new Date(val("as-due")).toISOString():null,
+          instructions:val("as-desc")||null, file_path:path,
+          created_by:state.user.id
+        });
+      }).then(function(r){
+        btn.disabled=false;
+        if(r&&r.error){dashMsg("oc-msg","Could not create assignment. "+(r.error.message||""));return;}
+        dashMsg("oc-msg","Assignment created.",true); e.target.reset(); loadAssignments();
+      },function(err){
+        btn.disabled=false; dashMsg("oc-msg","Could not create assignment. "+(err.message||""));
+      });
+    });
+  }
+  loadClasses(); loadAssignments(); loadSubmissions();
+}
+
+/* ----- shared subject registration ----- */
+function pageSubjectRegistration(){
+  var canTeach=hasRole("teacher")||isAdmin();
+  portalChrome("subject-registration",
+    '<h2 class="sans">Subject Registration</h2><div id="subj-msg"></div>'+
+    '<p class="sans">Student and teacher share one registration. If the student has registered a subject, the teacher will see it already done, and the other way round.</p>'+
+    (canTeach?'<label for="subj-student">Select student</label><select id="subj-student"><option value="">Loading students...</option></select>':"")+
+    '<div class="dash-filters"><label>Session<select id="subj-session">'+sessionOptions(admissionSessions()[0])+'</select></label>'+
+    '<label>Term<select id="subj-term">'+termOptions("First Term")+'</select></label></div>'+
+    '<div id="subj-box">'+emptyBox("Loading...")+"</div>");
+  var settings={}, students=[], targetId=canTeach?null:state.user.id, targetClass=null;
+  function renderSubjects(registered){
+    var box=document.getElementById("subj-box"); if(!box) return;
+    if(canTeach&&!targetId){box.innerHTML=emptyBox("Select a student to register subjects for them.");return;}
+    var open=settings.subject_registration_open!==false;
+    var byName={};
+    registered.forEach(function(r){byName[r.subject_name.toLowerCase()]=r;});
+    box.innerHTML=
+      (open
+        ? '<div class="msg ok">Subject registration is open.</div>'
+        : '<div class="msg info">Subject registration is currently closed by the school office.'+
+          (canTeach?" Teachers and admins can still update registrations.":"")+"</div>")+
+      '<div class="subject-grid">'+DASH_SUBJECTS.map(function(s){
+        var reg=byName[s.toLowerCase()];
+        return '<label class="subject-check"><input type="checkbox" value="'+esc(s)+'"'+
+          (reg?" checked":"")+((!open&&!canTeach)?" disabled":"")+"> <span>"+esc(s)+
+          (reg?' <small>registered by '+esc(reg.registered_by_role||"school")+"</small>":"")+
+          "</span></label>";
+      }).join("")+"</div>"+
+      ((open||canTeach)?'<p style="margin-top:1rem"><button type="button" class="btn" id="subj-save">Save Subject Registration</button></p>':"");
+    var save=document.getElementById("subj-save");
+    if(!save) return;
+    save.addEventListener("click",function(){
+      save.disabled=true;
+      var checked=Array.prototype.map.call(
+        box.querySelectorAll('input[type="checkbox"]:checked'),
+        function(c){return c.value;});
+      var checkedLower=checked.map(function(s){return s.toLowerCase();});
+      var toAdd=checked.filter(function(s){return !byName[s.toLowerCase()];});
+      var toRemove=registered.filter(function(r){
+        return checkedLower.indexOf(r.subject_name.toLowerCase())<0;});
+      var role=primaryRole();
+      var ops=[];
+      if(toAdd.length) ops.push(sb.from("student_subjects").insert(toAdd.map(function(s){
+        return {
+          student_user_id:targetId, subject_name:s, class_name:targetClass,
+          session_name:val("subj-session"), term_name:val("subj-term"),
+          registered_by:state.user.id,
+          registered_by_role:role==="super_admin"?"super_admin":role
+        };
+      })));
+      toRemove.forEach(function(r){
+        ops.push(sb.from("student_subjects").delete().eq("id",r.id));
+      });
+      Promise.all(ops).then(function(results){
+        save.disabled=false;
+        var failed=results.filter(function(r){return r&&r.error;})[0];
+        if(failed){dashMsg("subj-msg","Could not save registration. "+(failed.error.message||""));return;}
+        dashMsg("subj-msg","Subject registration saved.",true); loadRegistered();
+      },function(err){
+        save.disabled=false; dashMsg("subj-msg","Could not save registration. "+(err.message||""));
+      });
+    });
+  }
+  function loadRegistered(){
+    if(canTeach&&!targetId){renderSubjects([]);return;}
+    sb.from("student_subjects").select("*").eq("student_user_id",targetId)
+      .eq("session_name",val("subj-session")).eq("term_name",val("subj-term"))
+      .order("subject_name").then(function(r){
+        if(r.error){
+          document.getElementById("subj-box").innerHTML=
+            setupMissing(r.error)?setupNote():emptyBox("Subject registration could not be loaded.");
+          return;
+        }
+        renderSubjects(r.data||[]);
+      });
+  }
+  document.getElementById("subj-session").addEventListener("change",loadRegistered);
+  document.getElementById("subj-term").addEventListener("change",loadRegistered);
+  dashSettings().then(function(s){
+    settings=s;
+    if(s.current_session) document.getElementById("subj-session").value=s.current_session;
+    if(s.current_term) document.getElementById("subj-term").value=s.current_term;
+    if(canTeach){
+      sb.rpc("list_students_for_registration").then(function(r){
+        var sel=document.getElementById("subj-student"); if(!sel) return;
+        if(r.error){
+          sel.innerHTML='<option value="">Students could not be loaded</option>';
+          document.getElementById("subj-box").innerHTML=
+            setupMissing(r.error)?setupNote():emptyBox("Students could not be loaded.");
+          return;
+        }
+        students=r.data||[];
+        sel.innerHTML='<option value="">Select a student</option>'+students.map(function(st){
+          return '<option value="'+esc(st.user_id)+'">'+esc(st.full_name)+
+            (st.current_class?" \u2014 "+esc(st.current_class):"")+
+            (st.admission_number?" ("+esc(st.admission_number)+")":"")+"</option>";
+        }).join("");
+        sel.addEventListener("change",function(){
+          targetId=sel.value||null;
+          var st=students.filter(function(x){return x.user_id===targetId;})[0];
+          targetClass=st?st.current_class:null;
+          loadRegistered();
+        });
+        renderSubjects([]);
+      });
+    }else{
+      ownStudentDetails().then(function(sd){
+        targetClass=sd?sd.current_class:null;
+        loadRegistered();
+      });
+    }
+  });
+}
+
+/* ----- admin school settings ----- */
+function pageSchoolSettings(){
+  portalChrome("settings",
+    '<h2 class="sans">School Settings</h2><div id="settings-msg"></div>'+
+    '<div class="card"><p class="sans">Bank details saved here show on every student, parent and teacher Fees page. '+
+    'For online payment, paste only the Paystack <b>public</b> key. Never paste the secret key here.</p>'+
+    '<form id="settings-form"><div class="dash-grid">'+
+    '<label>Bank name<input id="set-bank" maxlength="120"></label>'+
+    '<label>Account number<input id="set-acct" maxlength="30"></label>'+
+    '<label>Account name<input id="set-acct-name" maxlength="160"></label>'+
+    '<label>Paystack public key<input id="set-paystack" maxlength="120" placeholder="pk_live_... or pk_test_..."></label>'+
+    '<label>Current session<select id="set-session">'+sessionOptions(admissionSessions()[0])+'</select></label>'+
+    '<label>Current term<select id="set-term">'+termOptions("First Term")+'</select></label>'+
+    '</div><label class="subject-check" style="margin-top:1rem"><input type="checkbox" id="set-reg-open"> <span>Subject registration is open</span></label>'+
+    '<p><button class="btn">Save Settings</button></p></form></div>');
+  dashSettings().then(function(s){
+    document.getElementById("set-bank").value=s.bank_name||"";
+    document.getElementById("set-acct").value=s.bank_account_number||"";
+    document.getElementById("set-acct-name").value=s.bank_account_name||"";
+    document.getElementById("set-paystack").value=s.paystack_public_key||"";
+    if(s.current_session) document.getElementById("set-session").value=s.current_session;
+    if(s.current_term) document.getElementById("set-term").value=s.current_term;
+    document.getElementById("set-reg-open").checked=s.subject_registration_open!==false;
+  });
+  document.getElementById("settings-form").addEventListener("submit",function(e){
+    e.preventDefault();
+    var key=val("set-paystack");
+    if(key&&/^sk_/.test(key)){
+      dashMsg("settings-msg","That looks like a Paystack secret key. Paste only the public key (pk_...).");
+      return;
+    }
+    sb.from("school_settings").update({
+      bank_name:val("set-bank")||null,
+      bank_account_number:val("set-acct")||null,
+      bank_account_name:val("set-acct-name")||null,
+      paystack_public_key:key||null,
+      current_session:val("set-session"),
+      current_term:val("set-term"),
+      subject_registration_open:document.getElementById("set-reg-open").checked,
+      updated_at:new Date().toISOString()
+    }).eq("id",1).then(function(r){
+      if(r.error){dashMsg("settings-msg","Could not save settings. "+(r.error.message||""));return;}
+      dashMsg("settings-msg","Settings saved. They now show on all dashboards.",true);
+    });
+  });
+}
+
 function portalPage(section){
   if(!configured) return setupScreen();
   if(!state.user) return go("portal-gateway");
@@ -1656,10 +2597,14 @@ function portalPage(section){
   if(section==="profile") return pageProfile();
   if(section==="my-review") return pageMyReview();
   if(section==="reviews-admin") return pageReviewsAdmin();
-  if(section==="my-results"||section==="child-results"){
-    portalChrome(section,'<h2 class="sans">Results</h2><p>Results are viewed with the result-checking code issued by the school Super Admin.</p><p><a class="btn" href="#/results">Check Result with Code</a></p>');
-    return;
-  }
+  if(section==="my-results"||section==="child-results") return pageMyResults(section);
+  if(section==="my-attendance") return pageMyAttendance(section);
+  if(section==="fees") return pageFees();
+  if(section==="payments-admin"&&isAdmin()) return pagePaymentsAdmin();
+  if(section==="resources") return pageResources();
+  if(section==="online-classes") return pageOnlineClasses();
+  if(section==="subject-registration") return pageSubjectRegistration();
+  if(section==="settings"&&isAdmin()) return pageSchoolSettings();
   // Remaining sections: honest placeholder, data model already in SQL.
   var titles={"attendance":"Attendance","results-admin":"Results Administration","content":"Website Content","my-classes":"My Classes","scores":"Enter Scores","timetable":"Timetable","my-attendance":"Attendance","settings":"School Settings","audit":"Audit Logs"};
   portalChrome(section,'<h2 class="sans">'+esc(titles[section]||section)+'</h2>'+
