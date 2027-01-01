@@ -60,7 +60,156 @@ function chrome(active, body){
 function placeholderGallery(n){
   var items=(window.QRC_GALLERY||[]).slice(0,n);
   if(!items.length) return '<div class="gallery"></div>';
-  return '<div class="gallery">'+items.map(function(g){return '<figure class="ph"><img src="'+g.src+'" alt="'+esc(g.caption)+'" loading="lazy"><figcaption>'+esc(g.caption)+'</figcaption></figure>';}).join("")+"</div>";
+  return '<div class="gallery">'+items.map(function(g,i){
+    return '<figure class="ph gallery-item" tabindex="0" role="button" data-gallery-source="placeholder" data-gallery-index="'+i+'" aria-label="View photo: '+esc(g.caption)+'"><img src="'+g.src+'" alt="'+esc(g.caption)+'" loading="lazy"><figcaption>'+esc(g.caption)+'</figcaption></figure>';
+  }).join("")+"</div>";
+}
+
+/* ---------- gallery lightbox + scroll reveal ----------
+   School Life (home, 6 photos) and Gallery page (12) images are
+   clickable: clicking opens the complete image full screen, where
+   left/right arrows (only shown in this view), swipe and keyboard
+   arrows move through ALL gallery photos, starting at the clicked
+   one. Close with the X, Esc, or clicking the backdrop. */
+var galleryDbItems=[];
+var lightboxState={items:[],index:0,lastFocus:null,prevOverflow:""};
+function galleryAllItems(){
+  return (window.QRC_GALLERY||[]).map(function(g){return {src:g.src,caption:g.caption||""};});
+}
+function ensureLightbox(){
+  var lb=document.getElementById("qrc-lightbox");
+  if(lb) return lb;
+  lb=document.createElement("div");
+  lb.id="qrc-lightbox";
+  lb.className="lightbox";
+  lb.hidden=true;
+  lb.setAttribute("role","dialog");
+  lb.setAttribute("aria-modal","true");
+  lb.setAttribute("aria-label","Photo viewer");
+  lb.innerHTML=
+    '<div class="lightbox-backdrop"></div>'+
+    '<figure class="lightbox-figure">'+
+      '<img class="lightbox-img" alt="">'+
+      '<figcaption class="lightbox-caption"><span class="lightbox-caption-text"></span>'+
+      '<span class="lightbox-counter" aria-live="polite"></span></figcaption>'+
+    '</figure>'+
+    '<button type="button" class="lightbox-btn lightbox-prev" aria-label="Previous photo">&#8249;</button>'+
+    '<button type="button" class="lightbox-btn lightbox-next" aria-label="Next photo">&#8250;</button>'+
+    '<button type="button" class="lightbox-btn lightbox-close" aria-label="Close photo viewer">&#215;</button>';
+  document.body.appendChild(lb);
+  lb.querySelector(".lightbox-prev").addEventListener("click",function(e){e.stopPropagation();stepLightbox(-1);});
+  lb.querySelector(".lightbox-next").addEventListener("click",function(e){e.stopPropagation();stepLightbox(1);});
+  lb.querySelector(".lightbox-close").addEventListener("click",function(e){e.stopPropagation();closeLightbox();});
+  lb.addEventListener("click",function(e){
+    if(e.target===lb||e.target.classList.contains("lightbox-backdrop")||e.target.classList.contains("lightbox-figure")) closeLightbox();
+  });
+  var touchX=null,touchY=null;
+  lb.addEventListener("touchstart",function(e){
+    if(e.touches.length===1){touchX=e.touches[0].clientX;touchY=e.touches[0].clientY;}
+  },{passive:true});
+  lb.addEventListener("touchend",function(e){
+    if(touchX===null||!e.changedTouches.length) return;
+    var dx=e.changedTouches[0].clientX-touchX;
+    var dy=e.changedTouches[0].clientY-touchY;
+    touchX=null;touchY=null;
+    if(Math.abs(dx)>40&&Math.abs(dx)>Math.abs(dy)) stepLightbox(dx<0?1:-1);
+  },{passive:true});
+  document.addEventListener("keydown",function(e){
+    if(lb.hidden) return;
+    if(e.key==="Escape") closeLightbox();
+    else if(e.key==="ArrowLeft") stepLightbox(-1);
+    else if(e.key==="ArrowRight") stepLightbox(1);
+    else if(e.key==="Tab"){
+      var btns=lb.querySelectorAll(".lightbox-btn");
+      var first=btns[0],last=btns[btns.length-1];
+      if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus();}
+      else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus();}
+    }
+  });
+  window.addEventListener("hashchange",function(){if(!lb.hidden)closeLightbox();});
+  return lb;
+}
+function showLightboxImage(){
+  var lb=ensureLightbox();
+  var item=lightboxState.items[lightboxState.index];
+  if(!item) return;
+  var img=lb.querySelector(".lightbox-img");
+  img.src=item.src;
+  img.alt=item.caption||"School photo";
+  lb.querySelector(".lightbox-caption-text").textContent=item.caption||"";
+  lb.querySelector(".lightbox-counter").textContent=(lightboxState.index+1)+" / "+lightboxState.items.length;
+  var single=lightboxState.items.length<2;
+  lb.querySelector(".lightbox-prev").style.display=single?"none":"";
+  lb.querySelector(".lightbox-next").style.display=single?"none":"";
+  img.classList.remove("lightbox-img-in");
+  void img.offsetWidth;
+  img.classList.add("lightbox-img-in");
+}
+function openLightbox(items,index,trigger){
+  if(!items||!items.length) return;
+  var lb=ensureLightbox();
+  lightboxState.items=items;
+  lightboxState.index=Math.max(0,Math.min(index||0,items.length-1));
+  lightboxState.lastFocus=trigger||document.activeElement;
+  lightboxState.prevOverflow=document.body.style.overflow;
+  document.body.style.overflow="hidden";
+  lb.hidden=false;
+  showLightboxImage();
+  lb.querySelector(".lightbox-close").focus();
+}
+function stepLightbox(dir){
+  var n=lightboxState.items.length;
+  if(n<2) return;
+  lightboxState.index=(lightboxState.index+dir+n)%n;
+  showLightboxImage();
+}
+function closeLightbox(){
+  var lb=document.getElementById("qrc-lightbox");
+  if(!lb||lb.hidden) return;
+  lb.hidden=true;
+  document.body.style.overflow=lightboxState.prevOverflow||"";
+  if(lightboxState.lastFocus&&lightboxState.lastFocus.focus) lightboxState.lastFocus.focus();
+}
+/* Bind clicks/keys on gallery figures and stagger-reveal them on
+   scroll, like the Academics/Character/Community cards. Figures are
+   visible by default; only figures below the viewport get the hidden
+   starting state, so no-JS / no-IntersectionObserver / reduced
+   motion all leave them fully visible. Safe to call again after the
+   Gallery page swaps in Supabase photos. */
+function setupGallery(){
+  var figures=document.querySelectorAll(".gallery>.gallery-item");
+  if(!figures.length) return;
+  figures.forEach(function(fig){
+    if(fig.dataset.galleryBound) return;
+    fig.dataset.galleryBound="1";
+    var open=function(){
+      var idx=parseInt(fig.getAttribute("data-gallery-index"),10)||0;
+      var items=fig.getAttribute("data-gallery-source")==="db"?galleryDbItems:galleryAllItems();
+      openLightbox(items,idx,fig);
+    };
+    fig.addEventListener("click",open);
+    fig.addEventListener("keydown",function(e){
+      if(e.key==="Enter"||e.key===" "){e.preventDefault();open();}
+    });
+  });
+  var reduced=window.matchMedia&&window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if(reduced||!("IntersectionObserver" in window)) return;
+  var io=new IntersectionObserver(function(entries){
+    entries.forEach(function(en){
+      if(en.isIntersecting){en.target.classList.add("revealed");io.unobserve(en.target);}
+    });
+  },{threshold:0.12,rootMargin:"0px 0px -40px 0px"});
+  figures.forEach(function(fig,i){
+    if(fig.dataset.revealBound) return;
+    fig.dataset.revealBound="1";
+    fig.style.transitionDelay=((i%6)*0.1)+"s";
+    if(fig.getBoundingClientRect().top<window.innerHeight){
+      fig.classList.add("revealed");
+    }else{
+      fig.classList.add("reveal-init");
+      io.observe(fig);
+    }
+  });
 }
 function emptyBox(text){return '<div class="empty">'+esc(text)+"</div>";}
 
@@ -111,6 +260,7 @@ function pageHome(){
   '<section class="block"><h2>Upcoming Events</h2><div id="home-events">'+emptyBox("No upcoming events published yet.")+'</div></section>'+
   '<section class="block"><h2>School Life</h2>'+placeholderGallery(6)+'<p><a href="#/gallery">See the full gallery</a></p></section>');
   setupHighlightReveal();
+  setupGallery();
   loadPublicLists();
 }
 function pageAbout(){
@@ -175,13 +325,16 @@ function pageEvents(){
 }
 function pageGallery(){
   chrome("gallery",'<section class="block"><h2>Gallery</h2><p>Photos from school life, from the school Facebook page.</p><div id="gallery-list">'+placeholderGallery(12)+'</div></section>');
+  setupGallery();
   if(configured){
     sb.from("gallery_items").select("image_url,caption,category").eq("is_public",true).order("created_at",{ascending:false}).limit(60)
     .then(function(r){
       if(r.data&&r.data.length){
-        document.getElementById("gallery-list").innerHTML='<div class="gallery">'+r.data.map(function(g){
-          return '<figure style="margin:0"><img src="'+esc(g.image_url)+'" alt="'+esc(g.caption||"School photo")+'" loading="lazy" style="border-radius:14px;aspect-ratio:4/3;object-fit:cover;width:100%"><figcaption class="sans" style="font-size:.88rem">'+esc(g.caption||"")+'</figcaption></figure>';
+        galleryDbItems=r.data.map(function(g){return {src:g.image_url,caption:g.caption||""};});
+        document.getElementById("gallery-list").innerHTML='<div class="gallery">'+r.data.map(function(g,i){
+          return '<figure class="gallery-item" tabindex="0" role="button" data-gallery-source="db" data-gallery-index="'+i+'" aria-label="View photo: '+esc(g.caption||"School photo")+'" style="margin:0"><img src="'+esc(g.image_url)+'" alt="'+esc(g.caption||"School photo")+'" loading="lazy" style="border-radius:14px;aspect-ratio:4/3;object-fit:cover;width:100%"><figcaption class="sans" style="font-size:.88rem">'+esc(g.caption||"")+'</figcaption></figure>';
         }).join("")+"</div>";
+        setupGallery();
       }
     });
   }
