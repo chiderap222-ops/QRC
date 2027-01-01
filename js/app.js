@@ -34,7 +34,7 @@ function primaryRole(){
 
 /* ---------- public chrome ---------- */
 var NAV=[["","Home"],["about","About"],["academics","Academics"],["admissions","Admissions"],
-["news","News"],["events","Events"],["gallery","Gallery"],["contact","Contact"],["results","Check Result"]];
+["news","News"],["events","Events"],["gallery","Gallery"],["results","Check Result"],["contact","Contact"]];
 function chrome(active, body){
   var links=NAV.map(function(n){return '<a href="#/'+n[0]+'" class="'+(active===n[0]?"on":"")+'">'+n[1]+"</a>";}).join("");
   app.innerHTML =
@@ -42,13 +42,14 @@ function chrome(active, body){
   '<header class="site"><div class="navwrap"><img class="crest" src="'+(window.QRC_LOGO||"")+'" alt="QRC school crest">'+
   '<div class="brand"><b>'+esc(SCHOOL.name)+'</b><span>Eziowelle · '+esc(SCHOOL.motto)+'</span></div>'+
   '<button class="hamburger" id="hamburger" aria-label="Open menu" aria-expanded="false" aria-controls="mainnav"><span></span><span></span><span></span></button>'+
-  '<nav class="main" id="mainnav" aria-label="Main">'+links+'<a href="#/login" class="btn small">Portal Login</a><a href="#/register" class="btn small nav-register">Registration</a></nav></div></header>'+
+  '<nav class="main" id="mainnav" aria-label="Main">'+links+'<a href="#/portal-gateway" class="btn small nav-portal">Portal</a><a href="#/register" class="btn small alt nav-register">Registration</a></nav></div></header>'+
   '<main class="wrap">'+body+'</main>'+
-  '<footer class="site"><div class="wrap">'+
-  '<div><b>'+esc(SCHOOL.name)+'</b><br>'+esc(SCHOOL.place)+'<br>Motto: '+esc(SCHOOL.motto)+'</div>'+
-  '<div><b>Quick links</b><br><a href="#/admissions">Admissions</a><br><a href="#/results">Check Result</a><br><a href="#/login">Portal Login</a><br><a href="#/gallery">Gallery</a></div>'+
-  '<div><b>Contact</b><br>Phone: '+SCHOOL.phone+' (to verify)<br><a href="'+SCHOOL.facebook+'" target="_blank" rel="noopener">School Facebook page</a><br>Email: to be supplied by the school</div>'+
-  '</div><div class="wrap" style="margin-top:1rem;opacity:.8">© '+new Date().getFullYear()+' '+esc(SCHOOL.short)+'. Knowledge and Service.</div></footer>';
+  '<footer class="site"><div class="wrap footer-grid">'+
+  '<div><div class="footer-name">'+esc(SCHOOL.name)+', Eziowelle</div><p class="footer-motto">'+esc(SCHOOL.motto)+'.</p>'+
+  '<p><a href="#/admissions">Admissions</a> · <a href="#/results">Check Result</a> · <a href="#/portal-gateway">Portal</a> · <a href="#/gallery">Gallery</a></p></div>'+
+  '<div><h4>Visit</h4><p>'+esc(SCHOOL.place)+'</p></div>'+
+  '<div><h4>Call</h4><p><a href="tel:'+SCHOOL.phone.replace(/\s/g,"")+'">'+SCHOOL.phone+'</a> (to verify)<br><a href="'+SCHOOL.facebook+'" target="_blank" rel="noopener">School Facebook page</a><br>Email: to be supplied by the school</p></div>'+
+  '</div><div class="wrap footer-bottom">© '+new Date().getFullYear()+' '+esc(SCHOOL.name)+', Eziowelle. '+esc(SCHOOL.motto)+'.</div></footer>';
   window.scrollTo(0,0);
   var hb=document.getElementById("hamburger"), mn=document.getElementById("mainnav");
   if(hb&&mn){hb.onclick=function(){var open=mn.classList.toggle("open");hb.classList.toggle("open",open);hb.setAttribute("aria-expanded",open?"true":"false");hb.setAttribute("aria-label",open?"Close menu":"Open menu");};
@@ -67,7 +68,7 @@ function pageHome(){
   '<div class="hero" style="background-image:linear-gradient(rgba(20,0,10,.62),rgba(20,0,10,.55)),url('+(window.QRC_HERO||"")+')"><div class="motto">'+esc(SCHOOL.motto)+'</div>'+
   '<h1>Welcome to Queen of the Rosary Comprehensive Secondary School, Eziowelle</h1>'+
   '<p>A Catholic secondary school in Idemili North, Anambra State, founded in '+SCHOOL.founded+', forming students in knowledge, discipline and service.</p>'+
-  '<div class="cta"><a class="btn sky" href="#/admissions">Admissions</a><a class="btn alt" href="#/results">Check Result</a><a class="btn alt" href="#/login">Portal Login</a><a class="btn" href="#/register">Registration</a></div></div>'+
+  '<div class="cta"><a class="btn sky" href="#/admissions">Admissions</a><a class="btn alt" href="#/results">Check Result</a><a class="btn alt" href="#/portal-gateway">Portal Login</a><a class="btn" href="#/register">Registration</a></div></div>'+
   '<section class="block about-home"><div class="about-home-inner">'+
   '<img class="about-crest" src="'+(window.QRC_LOGO||"")+'" alt="QRC school crest">'+
   '<div><h2>About the School</h2>'+
@@ -225,6 +226,35 @@ function renderReport(d){
   '<p class="noprint"><button class="btn small" onclick="window.print()">Print Report Card</button></p></div>';
 }
 
+
+/* ---------- portal gateway (role-first, Divine Grace style) ---------- */
+function portalIcon(kind){
+  var paths={
+    student:'<path d="M2.5 9.5 12 4l9.5 5.5L12 15z"/><path d="M6.5 12v4.2c0 1.6 2.5 3 5.5 3s5.5-1.4 5.5-3V12"/><path d="M21.5 9.5v5.5"/>',
+    teacher:'<path d="M12 6.2C10 4.7 7.4 4.2 4 4.2v13.6c3.4 0 6 .5 8 2 2-1.5 4.6-2 8-2V4.2c-3.4 0-6 .5-8 2z"/><path d="M12 6.2v13.6"/>',
+    parent:'<circle cx="9" cy="8" r="3.4"/><path d="M3.2 19.4c.7-3 2.9-4.6 5.8-4.6s5.1 1.6 5.8 4.6"/><circle cx="17" cy="9" r="2.6"/><path d="M16.4 14.9c2.3.2 3.9 1.7 4.5 4.2"/>',
+    admin:'<path d="M12 3.2 19 6v5.6c0 4.4-2.9 7.4-7 9.2-4.1-1.8-7-4.8-7-9.2V6z"/><path d="m8.8 11.8 2.2 2.2 4.2-4.4"/>'
+  };
+  return '<svg class="portal-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+(paths[kind]||paths.student)+"</svg>";
+}
+function pagePortalGateway(){
+  if(state.user) return go("portal");
+  var cards=[
+    ["student","Student Portal","View your academic profile, results, learning materials, assignments and school information.",true],
+    ["teacher","Teacher Portal","Manage your classes and subjects, enter student results, and share learning materials and assignments.",true],
+    ["parent","Parent Portal","Follow your child's academic performance, attendance, assignments and school information.",true],
+    ["admin","Administrator Portal","Manage students, teachers, results, classes, subjects and the entire school system.",false]
+  ];
+  chrome("",
+  '<section class="portal-gateway"><div class="eyebrow">School Portal</div><h1 class="gateway-title">Who are you?</h1>'+
+  '<div class="gateway-grid">'+cards.map(function(c){
+    var label=c[1].replace(" Portal","");
+    return '<article class="gateway-card">'+portalIcon(c[0])+'<h2>'+c[1]+'</h2><p>'+c[2]+'</p>'+
+    '<div class="gateway-actions"><a class="btn" href="#/login/'+c[0]+'">'+label+' Login</a>'+
+    (c[3]?'<a class="btn alt" href="#/register/'+c[0]+'">'+label+' Registration</a>':"")+'</div></article>';
+  }).join("")+"</div></section>");
+}
+
 /* ---------- auth ---------- */
 function setupScreen(){
   chrome("",'<div class="formcard"><h2 class="sans" style="margin-top:0">Portal Setup</h2>'+
@@ -235,18 +265,20 @@ function setupScreen(){
   '<li>Register the Super Admin account, then run the role SQL in the README.</li></ol>'+
   '<p><a href="#/">Back to home</a></p></div>');
 }
-function pageLogin(){
+function pageLogin(roleKey){
   if(!configured) return setupScreen();
   if(state.user) return go("portal");
+  var roleLabels={student:"Student",teacher:"Teacher",parent:"Parent",admin:"Administrator"};
+  var roleLabel=roleLabels[roleKey]||"";
   chrome("",
-  '<div class="formcard"><h2 class="sans" style="margin-top:0">Portal Login</h2>'+
-  '<p>Students, teachers, parents, admins and the Super Admin sign in here with the account created for them by the school.</p><div id="li-msg"></div>'+
+  '<div class="formcard"><div class="eyebrow">School Portal</div><h2 class="form-title">'+(roleLabel?roleLabel+" Login":"Portal Login")+'</h2>'+
+  '<p>'+(roleLabel?"Sign in to your "+roleLabel.toLowerCase()+" account.":"Students, teachers, parents, admins and the Super Admin sign in here with the account created for them by the school.")+'</p><div id="li-msg"></div>'+
   '<form id="li-form"><label for="li-email">Email</label><input id="li-email" type="email" required autocomplete="username">'+
   '<label for="li-pass">Password</label><input id="li-pass" type="password" required autocomplete="current-password">'+
   '<p><button class="btn" type="submit" id="li-btn">Sign In</button></p></form>'+
   '<p class="sans"><a href="#" id="li-forgot">Forgot password?</a></p>'+
   '<hr><h3 class="sans">New to QRC?</h3><p>Students, teachers and parents can create an account here.</p>'+
-  '<p><a class="btn" href="#/register">Register</a></p></div>');
+  '<p><a class="btn alt" href="#/register'+((roleKey&&roleKey!=="admin")?"/"+roleKey:"")+'">Register</a> <a class="btn alt" href="#/portal-gateway">Who are you?</a></p></div>');
   document.getElementById("li-form").addEventListener("submit",function(e){
     e.preventDefault();
     var msg=document.getElementById("li-msg"),btn=document.getElementById("li-btn");
@@ -266,12 +298,12 @@ function pageLogin(){
     });
   });
 }
-function pageRegister(){
+function pageRegister(preselected){
   if(!configured) return setupScreen();
   if(state.user) return go("portal");
   var roles=[["student","Student","I am a student of QRC"],["teacher","Teacher","I teach at QRC"],["parent","Parent","I am a parent or guardian"]];
   chrome("",
-  '<div class="formcard" style="max-width:640px"><h2 class="sans" style="margin-top:0">Registration</h2>'+
+  '<div class="formcard" style="max-width:640px"><div class="eyebrow">School Portal</div><h2 class="form-title">Registration</h2>'+
   '<p>First, tell us what you want to sign up as.</p><div id="reg-msg"></div>'+
   '<div class="rolepick" role="radiogroup" aria-label="Sign up as">'+
   roles.map(function(r){return '<button type="button" class="rolecard" data-role="'+r[0]+'" role="radio" aria-checked="false"><b>'+r[1]+'</b><span>'+r[2]+'</span></button>';}).join("")+
@@ -290,16 +322,19 @@ function pageRegister(){
     teacher:'<label for="reg-subject">Subject you teach</label><input id="reg-subject" autocomplete="off">',
     parent:'<label for="reg-phone">Phone number</label><input id="reg-phone" type="tel" autocomplete="tel"><label for="reg-child">Child admission number (if you know it)</label><input id="reg-child" autocomplete="off">'
   };
-  Array.prototype.forEach.call(document.querySelectorAll(".rolecard"),function(btn){
-    btn.addEventListener("click",function(){
-      chosen=btn.getAttribute("data-role");
-      Array.prototype.forEach.call(document.querySelectorAll(".rolecard"),function(b){
-        var on=b===btn;b.classList.toggle("on",on);b.setAttribute("aria-checked",on?"true":"false");
-      });
-      document.getElementById("reg-extra").innerHTML=extras[chosen]||"";
-      document.getElementById("reg-msg").innerHTML="";
+  function chooseRole(role){
+    if(!extras[role]) return;
+    chosen=role;
+    Array.prototype.forEach.call(document.querySelectorAll(".rolecard"),function(b){
+      var on=b.getAttribute("data-role")===role;b.classList.toggle("on",on);b.setAttribute("aria-checked",on?"true":"false");
     });
+    document.getElementById("reg-extra").innerHTML=extras[chosen]||"";
+    document.getElementById("reg-msg").innerHTML="";
+  }
+  Array.prototype.forEach.call(document.querySelectorAll(".rolecard"),function(btn){
+    btn.addEventListener("click",function(){chooseRole(btn.getAttribute("data-role"));});
   });
+  if(preselected) chooseRole(preselected);
   document.getElementById("reg-form").addEventListener("submit",function(e){
     e.preventDefault();
     var msg=document.getElementById("reg-msg"),btn=document.getElementById("reg-btn");
@@ -386,7 +421,7 @@ function fillCount(table,id,filter){
 }
 function portalPage(section){
   if(!configured) return setupScreen();
-  if(!state.user) return go("login");
+  if(!state.user) return go("portal-gateway");
   var role=primaryRole();
   if(!role){
     var wanted=state.user.user_metadata&&state.user.user_metadata.requested_role;
@@ -675,8 +710,9 @@ function render(){
     case "gallery": return pageGallery();
     case "contact": return pageContact();
     case "results": return pageResults();
-    case "login": return pageLogin();
-    case "register": return pageRegister();
+    case "portal-gateway": return pagePortalGateway();
+    case "login": return pageLogin(r[1]);
+    case "register": return pageRegister(r[1]);
     default: return pageHome();
   }
 }
