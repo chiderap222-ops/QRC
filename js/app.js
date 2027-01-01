@@ -41,7 +41,8 @@ function chrome(active, body){
   '<div class="topbar"><span>'+esc(SCHOOL.place)+'</span><span><a href="tel:'+SCHOOL.phone.replace(/\s/g,"")+'">'+SCHOOL.phone+'</a> (to verify) · <a href="'+SCHOOL.facebook+'" target="_blank" rel="noopener">Facebook</a></span></div>'+
   '<header class="site"><div class="navwrap"><div class="crest" aria-hidden="true">QRC</div>'+
   '<div class="brand"><b>'+esc(SCHOOL.name)+'</b><span>Eziowelle · '+esc(SCHOOL.motto)+'</span></div>'+
-  '<nav class="main" aria-label="Main">'+links+'<a href="#/login" class="btn small">Portal Login</a></nav></div></header>'+
+  '<button class="hamburger" id="hamburger" aria-label="Open menu" aria-expanded="false" aria-controls="mainnav"><span></span><span></span><span></span></button>'+
+  '<nav class="main" id="mainnav" aria-label="Main">'+links+'<a href="#/login" class="btn small">Portal Login</a></nav></div></header>'+
   '<main class="wrap">'+body+'</main>'+
   '<footer class="site"><div class="wrap">'+
   '<div><b>'+esc(SCHOOL.name)+'</b><br>'+esc(SCHOOL.place)+'<br>Motto: '+esc(SCHOOL.motto)+'</div>'+
@@ -49,6 +50,9 @@ function chrome(active, body){
   '<div><b>Contact</b><br>Phone: '+SCHOOL.phone+' (to verify)<br><a href="'+SCHOOL.facebook+'" target="_blank" rel="noopener">School Facebook page</a><br>Email: to be supplied by the school</div>'+
   '</div><div class="wrap" style="margin-top:1rem;opacity:.8">© '+new Date().getFullYear()+' '+esc(SCHOOL.short)+'. Knowledge and Service.</div></footer>';
   window.scrollTo(0,0);
+  var hb=document.getElementById("hamburger"), mn=document.getElementById("mainnav");
+  if(hb&&mn){hb.onclick=function(){var open=mn.classList.toggle("open");hb.classList.toggle("open",open);hb.setAttribute("aria-expanded",open?"true":"false");hb.setAttribute("aria-label",open?"Close menu":"Open menu");};
+  mn.addEventListener("click",function(e){if(e.target.tagName==="A"){mn.classList.remove("open");hb.classList.remove("open");hb.setAttribute("aria-expanded","false");}});}
 }
 function placeholderGallery(n){
   var labels=["School assembly","Students in class","Sports and games","Chapel and Mass","Cultural day","Graduation"];
