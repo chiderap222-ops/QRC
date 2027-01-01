@@ -67,7 +67,7 @@ function pageHome(){
   '<div class="hero" style="background-image:linear-gradient(rgba(20,0,10,.62),rgba(20,0,10,.55)),url('+(window.QRC_HERO||"")+')"><div class="motto">'+esc(SCHOOL.motto)+'</div>'+
   '<h1>Welcome to Queen of the Rosary Comprehensive Secondary School, Eziowelle</h1>'+
   '<p>A Catholic secondary school in Idemili North, Anambra State, founded in '+SCHOOL.founded+', forming students in knowledge, discipline and service.</p>'+
-  '<div class="cta"><a class="btn sky" href="#/admissions">Admissions</a><a class="btn alt" href="#/about">About the School</a><a class="btn alt" href="#/results">Check Result</a><a class="btn alt" href="#/login">Portal Login</a></div></div>'+
+  '<div class="cta"><a class="btn sky" href="#/admissions">Admissions</a><a class="btn alt" href="#/about">About the School</a><a class="btn alt" href="#/results">Check Result</a><a class="btn alt" href="#/login">Portal Login</a><a class="btn" href="#/register">Registration</a></div></div>'+
   '<div class="grid">'+
   '<div class="card"><span class="tag rose">Academics</span><h3>Junior and Senior Secondary</h3><p>Structured teaching from JSS to SS, preparing students for JSCE, WAEC and NECO examinations.</p><a href="#/academics">See academics</a></div>'+
   '<div class="card"><span class="tag">Character</span><h3>Discipline and Faith</h3><p>A Catholic learning environment at St Edward\u2019s, Eziowelle, where moral formation stands beside academic work.</p><a href="#/about">Our story</a></div>'+
@@ -239,11 +239,8 @@ function pageLogin(){
   '<label for="li-pass">Password</label><input id="li-pass" type="password" required autocomplete="current-password">'+
   '<p><button class="btn" type="submit" id="li-btn">Sign In</button></p></form>'+
   '<p class="sans"><a href="#" id="li-forgot">Forgot password?</a></p>'+
-  '<hr><h3 class="sans">Create Account</h3><p>New here? Register with your email and a password. The school will assign your role after registration.</p>'+
-  '<form id="rg-form"><label for="rg-name">Full name</label><input id="rg-name" required autocomplete="name">'+
-  '<label for="rg-email">Email</label><input id="rg-email" type="email" required autocomplete="email">'+
-  '<label for="rg-pass">Password</label><input id="rg-pass" type="password" required minlength="6" autocomplete="new-password">'+
-  '<p><button class="btn" type="submit" id="rg-btn">Register</button></p></form></div>');
+  '<hr><h3 class="sans">New to QRC?</h3><p>Students, teachers and parents can create an account here. Admin accounts are created by the Super Admin.</p>'+
+  '<p><a class="btn" href="#/register">Register</a></p></div>');
   document.getElementById("li-form").addEventListener("submit",function(e){
     e.preventDefault();
     var msg=document.getElementById("li-msg"),btn=document.getElementById("li-btn");
@@ -252,17 +249,6 @@ function pageLogin(){
       btn.disabled=false;
       if(r.error){msg.innerHTML='<div class="msg err">Sign in failed. Check your email and password.</div>';return;}
       loadSession().then(function(){go("portal");render();});
-    });
-  });
-  document.getElementById("rg-form").addEventListener("submit",function(e){
-    e.preventDefault();
-    var msg=document.getElementById("li-msg"),btn=document.getElementById("rg-btn");
-    btn.disabled=true;msg.innerHTML='<div class="msg info">Creating account...</div>';
-    sb.auth.signUp({email:val("rg-email"),password:document.getElementById("rg-pass").value,options:{data:{full_name:val("rg-name")}}}).then(function(r){
-      btn.disabled=false;
-      if(r.error){msg.innerHTML='<div class="msg err">'+esc(r.error.message||"Registration failed.")+'</div>';return;}
-      if(r.data&&r.data.session){msg.innerHTML='<div class="msg ok">Account created. Signing you in...</div>';loadSession().then(function(){go("portal");render();});}
-      else{msg.innerHTML='<div class="msg ok">Account created. Check your email to confirm, then sign in above.</div>';e.target.reset();}
     });
   });
   document.getElementById("li-forgot").addEventListener("click",function(e){
@@ -274,6 +260,69 @@ function pageLogin(){
     });
   });
 }
+function pageRegister(){
+  if(!configured) return setupScreen();
+  if(state.user) return go("portal");
+  var roles=[["student","Student","I am a student of QRC"],["teacher","Teacher","I teach at QRC"],["parent","Parent","I am a parent or guardian"]];
+  chrome("",
+  '<div class="formcard" style="max-width:640px"><h2 class="sans" style="margin-top:0">Registration</h2>'+
+  '<p>First, tell us what you want to sign up as.</p><div id="reg-msg"></div>'+
+  '<div class="rolepick" role="radiogroup" aria-label="Sign up as">'+
+  roles.map(function(r){return '<button type="button" class="rolecard" data-role="'+r[0]+'" role="radio" aria-checked="false"><b>'+r[1]+'</b><span>'+r[2]+'</span></button>';}).join("")+
+  '</div>'+
+  '<form id="reg-form"><label for="reg-name">Full name</label><input id="reg-name" required autocomplete="name">'+
+  '<label for="reg-email">Email</label><input id="reg-email" type="email" required autocomplete="email">'+
+  '<div id="reg-extra"></div>'+
+  '<label for="reg-pass">Password</label><input id="reg-pass" type="password" required minlength="6" autocomplete="new-password">'+
+  '<label for="reg-pass2">Confirm password</label><input id="reg-pass2" type="password" required minlength="6" autocomplete="new-password">'+
+  '<p><button class="btn" type="submit" id="reg-btn">Create Account</button></p></form>'+
+  '<p class="sans">Already have an account? <a href="#/login">Portal Login</a></p>'+
+  '<p class="sans" style="opacity:.8">Admin accounts are created by the Super Admin only.</p></div>');
+  var chosen="";
+  var extras={
+    student:'<label for="reg-admission">Admission number (if you have one)</label><input id="reg-admission" autocomplete="off"><label for="reg-class">Class (e.g. JSS 1, SS 2)</label><input id="reg-class" autocomplete="off">',
+    teacher:'<label for="reg-subject">Subject you teach</label><input id="reg-subject" autocomplete="off">',
+    parent:'<label for="reg-phone">Phone number</label><input id="reg-phone" type="tel" autocomplete="tel"><label for="reg-child">Child admission number (if you know it)</label><input id="reg-child" autocomplete="off">'
+  };
+  Array.prototype.forEach.call(document.querySelectorAll(".rolecard"),function(btn){
+    btn.addEventListener("click",function(){
+      chosen=btn.getAttribute("data-role");
+      Array.prototype.forEach.call(document.querySelectorAll(".rolecard"),function(b){
+        var on=b===btn;b.classList.toggle("on",on);b.setAttribute("aria-checked",on?"true":"false");
+      });
+      document.getElementById("reg-extra").innerHTML=extras[chosen]||"";
+      document.getElementById("reg-msg").innerHTML="";
+    });
+  });
+  document.getElementById("reg-form").addEventListener("submit",function(e){
+    e.preventDefault();
+    var msg=document.getElementById("reg-msg"),btn=document.getElementById("reg-btn");
+    if(!chosen){msg.innerHTML='<div class="msg err">Please choose what you want to sign up as: Student, Teacher or Parent.</div>';window.scrollTo(0,0);return;}
+    var pass=document.getElementById("reg-pass").value;
+    if(pass!==document.getElementById("reg-pass2").value){msg.innerHTML='<div class="msg err">Passwords do not match.</div>';return;}
+    var meta={full_name:val("reg-name"),requested_role:chosen};
+    ["admission","class","subject","phone","child"].forEach(function(k){
+      var el=document.getElementById("reg-"+k);if(el&&el.value.trim())meta[k==="child"?"child_admission_number":k]=el.value.trim();
+    });
+    btn.disabled=true;msg.innerHTML='<div class="msg info">Creating your '+esc(chosen)+' account...</div>';
+    sb.auth.signUp({email:val("reg-email"),password:pass,options:{data:meta}}).then(function(r){
+      btn.disabled=false;
+      if(r.error){msg.innerHTML='<div class="msg err">'+esc(r.error.message||"Registration failed.")+'</div>';return;}
+      if(r.data&&r.data.session&&r.data.user){
+        sb.from("user_roles").insert({user_id:r.data.user.id,role:chosen}).then(function(){
+          msg.innerHTML='<div class="msg ok">Account created. Signing you in...</div>';
+          loadSession().then(function(){go("portal");render();});
+        });
+      }else{
+        msg.innerHTML='<div class="msg ok">Account created as '+esc(chosen)+'. Check your email to confirm your account, then sign in on the Portal Login page.</div>';
+        e.target.reset();chosen="";
+        Array.prototype.forEach.call(document.querySelectorAll(".rolecard"),function(b){b.classList.remove("on");b.setAttribute("aria-checked","false");});
+        document.getElementById("reg-extra").innerHTML="";
+      }
+    });
+  });
+}
+
 function loadSession(){
   if(!configured) return Promise.resolve();
   return sb.auth.getSession().then(function(r){
@@ -285,6 +334,12 @@ function loadSession(){
     ]).then(function(res){
       state.profile=res[0].data||null;
       state.roles=(res[1].data||[]).map(function(x){return x.role;});
+      var wanted=state.user.user_metadata&&state.user.user_metadata.requested_role;
+      if(!state.roles.length&&["student","teacher","parent"].indexOf(wanted)>=0){
+        return sb.from("user_roles").insert({user_id:state.user.id,role:wanted}).then(function(r){
+          if(!r.error) state.roles=[wanted];
+        });
+      }
     });
   });
 }
@@ -328,7 +383,8 @@ function portalPage(section){
   if(!state.user) return go("login");
   var role=primaryRole();
   if(!role){
-    portalChrome("dashboard",'<h2 class="sans">Account Pending</h2><div class="msg info">Your account has no role yet. The school Super Admin must assign your role before you can use the portal.</div>');
+    var wanted=state.user.user_metadata&&state.user.user_metadata.requested_role;
+    portalChrome("dashboard",'<h2 class="sans">Account Pending</h2><div class="msg info">'+(wanted?'You registered as a '+esc(wanted)+'. Your role is being assigned. If this message stays, please contact the school office so the Super Admin can complete your account setup.':'Your account has no role yet. The school Super Admin must assign your role before you can use the portal.')+'</div>');
     return;
   }
   section=section||"dashboard";
@@ -614,6 +670,7 @@ function render(){
     case "contact": return pageContact();
     case "results": return pageResults();
     case "login": return pageLogin();
+    case "register": return pageRegister();
     default: return pageHome();
   }
 }

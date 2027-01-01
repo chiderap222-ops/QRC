@@ -102,3 +102,8 @@ img.crest{object-fit:cover;background:#000;border-color:var(--rose)}
 .hero:after{display:none}
 .hero h1,.hero p{text-shadow:0 2px 10px rgba(0,0,0,.65)}
 .hero .motto{position:relative;z-index:1;text-shadow:0 1px 6px rgba(0,0,0,.8)}
+.rolepick{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:.8rem;margin:1rem 0}
+.rolecard{background:var(--white);border:2px solid var(--line);border-radius:var(--radius);padding:1rem;text-align:left;cursor:pointer;font-family:'Segoe UI',sans-serif}
+.rolecard b{display:block;font-size:1.05rem;color:var(--maroon-dark)}
+.rolecard span{font-size:.88rem;opacity:.8}
+.rolecard.on{border-color:var(--rose);background:var(--pink);box-shadow:var(--shadow)}
