@@ -1,0 +1,487 @@
+/* Queen of the Rosary Comprehensive Secondary School, Eziowelle (QRC)
+   Public website + role portals. Supabase backend; see README.md.
+   Result-code generation is Super Admin only, enforced in SQL RPCs. */
+(function () {
+"use strict";
+var CFG = window.QRC_CONFIG || {};
+var configured = !!(CFG.SUPABASE_URL && CFG.SUPABASE_ANON_KEY);
+var sb = configured && window.supabase ? window.supabase.createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY) : null;
+
+var SCHOOL = {
+  name: "Queen of the Rosary Comprehensive Secondary School",
+  short: "QRC Eziowelle",
+  motto: "Knowledge and Service",
+  place: "St Edward's Catholic Church, Eziowelle, Idemili North, Anambra State",
+  phone: "+234 907 002 2377", // from public listing - school to verify
+  facebook: "https://web.facebook.com/profile.php?id=100064128698645",
+  founded: "1991"
+};
+
+var state = { user: null, profile: null, roles: [] };
+var app = document.getElementById("app");
+
+function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});}
+function route(){var h=location.hash.replace(/^#\/?/,"");return h.split("/").filter(Boolean);}
+function go(p){location.hash="#/"+p;}
+function hasRole(r){return state.roles.indexOf(r)>=0;}
+function isSuper(){return hasRole("super_admin");}
+function isAdmin(){return hasRole("admin")||isSuper();}
+function primaryRole(){
+  var order=["super_admin","admin","teacher","parent","student"];
+  for(var i=0;i<order.length;i++) if(hasRole(order[i])) return order[i];
+  return null;
+}
+
+/* ---------- public chrome ---------- */
+var NAV=[["","Home"],["about","About"],["academics","Academics"],["admissions","Admissions"],
+["news","News"],["events","Events"],["gallery","Gallery"],["contact","Contact"],["results","Check Result"]];
+function chrome(active, body){
+  var links=NAV.map(function(n){return '<a href="#/'+n[0]+'" class="'+(active===n[0]?"on":"")+'">'+n[1]+"</a>";}).join("");
+  app.innerHTML =
+  '<div class="topbar"><span>'+esc(SCHOOL.place)+'</span><span><a href="tel:'+SCHOOL.phone.replace(/\s/g,"")+'">'+SCHOOL.phone+'</a> (to verify) · <a href="'+SCHOOL.facebook+'" target="_blank" rel="noopener">Facebook</a></span></div>'+
+  '<header class="site"><div class="navwrap"><div class="crest" aria-hidden="true">QRC</div>'+
+  '<div class="brand"><b>'+esc(SCHOOL.name)+'</b><span>Eziowelle · '+esc(SCHOOL.motto)+'</span></div>'+
+  '<nav class="main" aria-label="Main">'+links+'<a href="#/login" class="btn small">Portal Login</a></nav></div></header>'+
+  '<main class="wrap">'+body+'</main>'+
+  '<footer class="site"><div class="wrap">'+
+  '<div><b>'+esc(SCHOOL.name)+'</b><br>'+esc(SCHOOL.place)+'<br>Motto: '+esc(SCHOOL.motto)+'</div>'+
+  '<div><b>Quick links</b><br><a href="#/admissions">Admissions</a><br><a href="#/results">Check Result</a><br><a href="#/login">Portal Login</a><br><a href="#/gallery">Gallery</a></div>'+
+  '<div><b>Contact</b><br>Phone: '+SCHOOL.phone+' (to verify)<br><a href="'+SCHOOL.facebook+'" target="_blank" rel="noopener">School Facebook page</a><br>Email: to be supplied by the school</div>'+
+  '</div><div class="wrap" style="margin-top:1rem;opacity:.8">© '+new Date().getFullYear()+' '+esc(SCHOOL.short)+'. Knowledge and Service.</div></footer>';
+  window.scrollTo(0,0);
+}
+function placeholderGallery(n){
+  var labels=["School assembly","Students in class","Sports and games","Chapel and Mass","Cultural day","Graduation"];
+  var out="";
+  for(var i=0;i<(n||6);i++) out+='<div class="ph" role="img" aria-label="Placeholder for school photo: '+labels[i%labels.length]+'">'+labels[i%labels.length]+'<small>School photo to be added from Facebook page / school media</small></div>';
+  return '<div class="gallery">'+out+"</div>";
+}
+function emptyBox(text){return '<div class="empty">'+esc(text)+"</div>";}
+
+/* ---------- public pages ---------- */
+function pageHome(){
+  chrome("", 
+  '<div class="hero"><div class="motto">'+esc(SCHOOL.motto)+'</div>'+
+  '<h1>Welcome to Queen of the Rosary Comprehensive Secondary School, Eziowelle</h1>'+
+  '<p>A Catholic secondary school in Idemili North, Anambra State, founded in '+SCHOOL.founded+', forming students in knowledge, discipline and service.</p>'+
+  '<div class="cta"><a class="btn sky" href="#/admissions">Admissions</a><a class="btn alt" href="#/about">About the School</a><a class="btn alt" href="#/results">Check Result</a><a class="btn alt" href="#/login">Portal Login</a></div></div>'+
+  '<div class="grid">'+
+  '<div class="card"><span class="tag rose">Academics</span><h3>Junior and Senior Secondary</h3><p>Structured teaching from JSS to SS, preparing students for JSCE, WAEC and NECO examinations.</p><a href="#/academics">See academics</a></div>'+
+  '<div class="card"><span class="tag">Character</span><h3>Discipline and Faith</h3><p>A Catholic learning environment at St Edward\u2019s, Eziowelle, where moral formation stands beside academic work.</p><a href="#/about">Our story</a></div>'+
+  '<div class="card"><span class="tag rose">Community</span><h3>Always Shining</h3><p>Sports, cultural activities and service that build confidence and leadership in every student.</p><a href="#/gallery">View gallery</a></div>'+
+  '</div>'+
+  '<section class="block"><h2>Latest Announcements</h2><div id="home-news">'+emptyBox("Announcements will appear here once published by the school.")+'</div></section>'+
+  '<section class="block"><h2>Upcoming Events</h2><div id="home-events">'+emptyBox("No upcoming events published yet.")+'</div></section>'+
+  '<section class="block"><h2>School Life</h2>'+placeholderGallery(6)+'<p><a href="#/gallery">See the full gallery</a></p></section>');
+  loadPublicLists();
+}
+function pageAbout(){
+  chrome("about",
+  '<section class="block"><h2>About the School</h2>'+
+  '<p>'+esc(SCHOOL.name)+', Eziowelle, is a Catholic secondary school located at '+esc(SCHOOL.place)+'.</p>'+
+  '<p>The school was founded in '+SCHOOL.founded+' by the late Very Rev. Msgr. Francis Akukwe. It began as St Edward\u2019s Social Centre, Eziowelle, with skills training aimed at self-reliance, and later became Queen of the Rosary Comprehensive Secondary School.</p>'+
+  '<p>With over one thousand students, QRC is among the most popular secondary schools in Idemili North, known in academics, games and sports.</p></section>'+
+  '<div class="grid">'+
+  '<div class="card"><h3>Our Motto</h3><p><b>'+esc(SCHOOL.motto)+'</b></p></div>'+
+  '<div class="card"><h3>Our Mission</h3><p>To produce balanced students with moral and academic excellence, able to be of great service to the nation.</p></div>'+
+  '<div class="card"><h3>Our Vision</h3><p>To be a school of world class standard offering qualitative education to every child entrusted to us.</p></div>'+
+  '</div>'+
+  '<section class="block"><h2>Leadership and Facilities</h2>'+emptyBox("Leadership names, crest and facility details to be supplied and verified by the school before publishing.")+'</section>');
+}
+function pageAcademics(){
+  chrome("academics",
+  '<section class="block"><h2>Academics</h2><p>QRC offers junior and senior secondary education. Class structure, subject list and term dates below are editable by the school admin once confirmed.</p></section>'+
+  '<div class="grid">'+
+  '<div class="card"><h3>Junior Secondary (JSS1 to JSS3)</h3><p>Foundation subjects in English, Mathematics, Sciences, Humanities and Vocational studies, leading to the Junior Secondary Certificate Examination.</p></div>'+
+  '<div class="card"><h3>Senior Secondary (SS1 to SS3)</h3><p>Science, Arts and Commercial pathways preparing students for WAEC and NECO SSCE examinations.</p></div>'+
+  '<div class="card"><h3>Co-curricular Activities</h3><p>Sports, cultural activities, societies and service programmes. Details to be confirmed by the school.</p></div>'+
+  '</div>'+
+  '<section class="block"><h2>Term Calendar</h2><div id="acad-events">'+emptyBox("Term dates will be published here by the school.")+'</div></section>');
+  loadPublicLists();
+}
+function pageAdmissions(){
+  chrome("admissions",
+  '<section class="block"><h2>Admissions</h2><p>Admission is open to qualified candidates. The school will confirm classes available, entrance examination dates, requirements and fees. Do not pay any fee to a personal account; confirm payment details directly with the school office.</p></section>'+
+  '<div class="grid">'+
+  '<div class="card"><h3>How to Apply</h3><ol><li>Submit the enquiry form below or visit the school office.</li><li>Obtain and complete the admission form as directed by the school.</li><li>Sit the entrance examination on the announced date.</li><li>Check the admission list and complete registration.</li></ol></div>'+
+  '<div class="card"><h3>Requirements</h3><p>To be confirmed by the school. Typically: previous school result, birth certificate or age declaration, passport photographs and transfer certificate where applicable.</p></div>'+
+  '</div>'+
+  '<div class="formcard" style="margin-left:0"><h3 class="sans">Admission Enquiry</h3><div id="adm-msg"></div>'+
+  '<form id="adm-form"><label for="a-name">Parent / guardian name</label><input id="a-name" required maxlength="120">'+
+  '<label for="a-phone">Phone number</label><input id="a-phone" required maxlength="30" inputmode="tel">'+
+  '<label for="a-child">Child\u2019s name</label><input id="a-child" required maxlength="120">'+
+  '<label for="a-class">Class applying for</label><select id="a-class"><option>JSS1</option><option>JSS2</option><option>JSS3</option><option>SS1</option><option>SS2</option><option>SS3</option></select>'+
+  '<label for="a-note">Message (optional)</label><textarea id="a-note" rows="3" maxlength="1000"></textarea>'+
+  '<p><button class="btn" type="submit">Submit Enquiry</button></p></form></div>');
+  document.getElementById("adm-form").addEventListener("submit", submitAdmission);
+}
+function submitAdmission(e){
+  e.preventDefault();
+  var msg=document.getElementById("adm-msg");
+  if(!configured){msg.innerHTML='<div class="msg info">Online submission is not switched on yet. Please contact the school office on '+SCHOOL.phone+' or through the Facebook page.</div>';return;}
+  var row={guardian_name:val("a-name"),phone:val("a-phone"),child_name:val("a-child"),class_applying:val("a-class"),message:val("a-note")};
+  sb.from("admission_applications").insert(row).then(function(r){
+    msg.innerHTML=r.error?'<div class="msg err">Could not submit. Please try again or contact the school office.</div>'
+      :'<div class="msg ok">Thank you. Your enquiry has been received. The school office will contact you.</div>';
+    if(!r.error) e.target.reset();
+  });
+}
+function val(id){return document.getElementById(id).value.trim();}
+function pageNews(){
+  chrome("news",'<section class="block"><h2>News and Announcements</h2><div id="news-list">'+emptyBox("No announcements published yet.")+'</div></section>');
+  loadPublicLists();
+}
+function pageEvents(){
+  chrome("events",'<section class="block"><h2>Events and School Calendar</h2><div id="events-list">'+emptyBox("No events published yet.")+'</div></section>');
+  loadPublicLists();
+}
+function pageGallery(){
+  chrome("gallery",'<section class="block"><h2>Gallery</h2><p>Photos from school life. Images from the school Facebook page will be added here with the school\u2019s permission.</p><div id="gallery-list">'+placeholderGallery(9)+'</div></section>');
+  if(configured){
+    sb.from("gallery_items").select("image_url,caption,category").eq("is_public",true).order("created_at",{ascending:false}).limit(60)
+    .then(function(r){
+      if(r.data&&r.data.length){
+        document.getElementById("gallery-list").innerHTML='<div class="gallery">'+r.data.map(function(g){
+          return '<figure style="margin:0"><img src="'+esc(g.image_url)+'" alt="'+esc(g.caption||"School photo")+'" loading="lazy" style="border-radius:14px;aspect-ratio:4/3;object-fit:cover;width:100%"><figcaption class="sans" style="font-size:.88rem">'+esc(g.caption||"")+'</figcaption></figure>';
+        }).join("")+"</div>";
+      }
+    });
+  }
+}
+function pageContact(){
+  chrome("contact",
+  '<section class="block"><h2>Contact the School</h2><div class="grid">'+
+  '<div class="card"><h3>Address</h3><p>'+esc(SCHOOL.place)+'</p></div>'+
+  '<div class="card"><h3>Phone</h3><p><a href="tel:'+SCHOOL.phone.replace(/\s/g,"")+'">'+SCHOOL.phone+'</a><br><small>From public listing, school to verify.</small></p></div>'+
+  '<div class="card"><h3>Online</h3><p><a href="'+SCHOOL.facebook+'" target="_blank" rel="noopener">School Facebook page</a><br>Email and office hours to be supplied by the school.</p></div>'+
+  '</div></section>');
+}
+function loadPublicLists(){
+  if(!configured) return;
+  sb.from("news_posts").select("title,body,category,published_at").eq("status","published").order("published_at",{ascending:false}).limit(10)
+  .then(function(r){
+    if(!r.data||!r.data.length) return;
+    var html='<div class="grid">'+r.data.map(function(n){
+      return '<article class="card"><span class="tag rose">'+esc(n.category||"Announcement")+'</span><h3>'+esc(n.title)+'</h3><p>'+esc((n.body||"").slice(0,220))+'</p><small>'+esc((n.published_at||"").slice(0,10))+'</small></article>';
+    }).join("")+"</div>";
+    ["home-news","news-list"].forEach(function(id){var el=document.getElementById(id);if(el)el.innerHTML=html;});
+  });
+  sb.from("events").select("title,description,starts_at,venue").eq("is_public",true).gte("starts_at",new Date().toISOString()).order("starts_at").limit(10)
+  .then(function(r){
+    if(!r.data||!r.data.length) return;
+    var html='<div class="grid">'+r.data.map(function(ev){
+      return '<article class="card"><span class="tag">'+esc((ev.starts_at||"").slice(0,10))+'</span><h3>'+esc(ev.title)+'</h3><p>'+esc(ev.description||"")+'</p><small>'+esc(ev.venue||"")+'</small></article>';
+    }).join("")+"</div>";
+    ["home-events","events-list","acad-events"].forEach(function(id){var el=document.getElementById(id);if(el)el.innerHTML=html;});
+  });
+}
+
+/* ---------- result checking ---------- */
+function pageResults(){
+  chrome("results",
+  '<div class="formcard"><h2 class="sans" style="margin-top:0">Check Result</h2>'+
+  '<p>Enter the admission number and the result-checking code issued by the school. Codes are issued only by the Super Admin.</p><div id="res-msg"></div>'+
+  '<form id="res-form"><label for="r-adm">Admission number</label><input id="r-adm" required autocomplete="off">'+
+  '<label for="r-code">Result-checking code</label><input id="r-code" required autocomplete="off">'+
+  '<p><button class="btn" type="submit" id="r-btn">View Result</button></p></form><div id="res-out"></div></div>');
+  document.getElementById("res-form").addEventListener("submit",function(e){
+    e.preventDefault();
+    var msg=document.getElementById("res-msg"), out=document.getElementById("res-out"), btn=document.getElementById("r-btn");
+    if(!configured){msg.innerHTML='<div class="msg info">Result checking is not switched on yet. Please contact the school office.</div>';return;}
+    btn.disabled=true; msg.innerHTML='<div class="msg info">Checking, please wait...</div>'; out.innerHTML="";
+    sb.rpc("redeem_result_code",{p_admission_number:val("r-adm"),p_code:val("r-code")}).then(function(r){
+      btn.disabled=false;
+      if(r.error||!r.data||!r.data.ok){
+        msg.innerHTML='<div class="msg err">We could not verify that code for that admission number. Check both and try again, or contact the school office.</div>';return;
+      }
+      msg.innerHTML='<div class="msg ok">Result verified.</div>';
+      out.innerHTML=renderReport(r.data);
+    });
+  });
+}
+function renderReport(d){
+  var rows=(d.subjects||[]).map(function(s){
+    return "<tr><td>"+esc(s.subject)+"</td><td>"+esc(s.ca)+"</td><td>"+esc(s.exam)+"</td><td>"+esc(s.total)+"</td><td>"+esc(s.grade)+"</td><td>"+esc(s.remark||"")+"</td></tr>";
+  }).join("");
+  return '<div style="margin-top:1.2rem"><h3 class="sans">'+esc(SCHOOL.name)+'</h3>'+
+  '<p class="sans">'+esc(d.student_name||"")+' · '+esc(d.admission_number||"")+' · '+esc(d.class_name||"")+'<br>'+esc(d.session_name||"")+' · '+esc(d.term_name||"")+'</p>'+
+  '<div class="tablewrap"><table><thead><tr><th>Subject</th><th>CA</th><th>Exam</th><th>Total</th><th>Grade</th><th>Remark</th></tr></thead><tbody>'+rows+"</tbody></table></div>"+
+  (d.overall_remark?'<p><b>Overall remark:</b> '+esc(d.overall_remark)+"</p>":"")+
+  '<p class="noprint"><button class="btn small" onclick="window.print()">Print Report Card</button></p></div>';
+}
+
+/* ---------- auth ---------- */
+function setupScreen(){
+  chrome("",'<div class="formcard"><h2 class="sans" style="margin-top:0">Portal Setup</h2>'+
+  '<div class="msg info">The portal database is not connected yet.</div>'+
+  '<ol class="sans"><li>Open the Supabase project for this school (aricdiah@gmail.com account).</li>'+
+  '<li>Run <code>supabase/migrations/001_init.sql</code> in the SQL Editor.</li>'+
+  '<li>Copy the project URL and publishable key into <code>js/config.js</code>.</li>'+
+  '<li>Register the Super Admin account, then run the role SQL in the README.</li></ol>'+
+  '<p><a href="#/">Back to home</a></p></div>');
+}
+function pageLogin(){
+  if(!configured) return setupScreen();
+  if(state.user) return go("portal");
+  chrome("",
+  '<div class="formcard"><h2 class="sans" style="margin-top:0">Portal Login</h2>'+
+  '<p>Students, teachers, parents, admins and the Super Admin sign in here with the account created for them by the school.</p><div id="li-msg"></div>'+
+  '<form id="li-form"><label for="li-email">Email</label><input id="li-email" type="email" required autocomplete="username">'+
+  '<label for="li-pass">Password</label><input id="li-pass" type="password" required autocomplete="current-password">'+
+  '<p><button class="btn" type="submit" id="li-btn">Sign In</button></p></form>'+
+  '<p class="sans"><a href="#" id="li-forgot">Forgot password?</a></p></div>');
+  document.getElementById("li-form").addEventListener("submit",function(e){
+    e.preventDefault();
+    var msg=document.getElementById("li-msg"),btn=document.getElementById("li-btn");
+    btn.disabled=true;msg.innerHTML='<div class="msg info">Signing in...</div>';
+    sb.auth.signInWithPassword({email:val("li-email"),password:document.getElementById("li-pass").value}).then(function(r){
+      btn.disabled=false;
+      if(r.error){msg.innerHTML='<div class="msg err">Sign in failed. Check your email and password.</div>';return;}
+      loadSession().then(function(){go("portal");render();});
+    });
+  });
+  document.getElementById("li-forgot").addEventListener("click",function(e){
+    e.preventDefault();
+    var email=val("li-email"),msg=document.getElementById("li-msg");
+    if(!email){msg.innerHTML='<div class="msg err">Enter your email first, then tap Forgot password.</div>';return;}
+    sb.auth.resetPasswordForEmail(email,{redirectTo:location.origin+location.pathname+"#/login"}).then(function(r){
+      msg.innerHTML=r.error?'<div class="msg err">Could not send reset email.</div>':'<div class="msg ok">Password reset email sent. Check your inbox.</div>';
+    });
+  });
+}
+function loadSession(){
+  if(!configured) return Promise.resolve();
+  return sb.auth.getSession().then(function(r){
+    state.user=r.data.session?r.data.session.user:null;
+    if(!state.user){state.profile=null;state.roles=[];return;}
+    return Promise.all([
+      sb.from("profiles").select("*").eq("id",state.user.id).maybeSingle(),
+      sb.from("user_roles").select("role").eq("user_id",state.user.id)
+    ]).then(function(res){
+      state.profile=res[0].data||null;
+      state.roles=(res[1].data||[]).map(function(x){return x.role;});
+    });
+  });
+}
+
+/* ---------- portal ---------- */
+var PORTAL_NAV={
+  super_admin:[["dashboard","Dashboard"],["admins","Admin Accounts"],["codes","Result Codes"],["students","Students"],["teachers","Teachers"],["classes","Classes and Subjects"],["results-admin","Results"],["announcements","Announcements"],["admissions-admin","Admissions"],["settings","School Settings"],["audit","Audit Logs"]],
+  admin:[["dashboard","Dashboard"],["students","Students"],["teachers","Teachers"],["classes","Classes and Subjects"],["attendance","Attendance"],["results-admin","Results"],["announcements","Announcements"],["admissions-admin","Admissions"],["content","Website Content"]],
+  teacher:[["dashboard","Dashboard"],["my-classes","My Classes"],["attendance","Attendance"],["scores","Enter Scores"],["timetable","Timetable"],["announcements","Announcements"]],
+  student:[["dashboard","Dashboard"],["my-results","My Results"],["timetable","Timetable"],["my-attendance","My Attendance"],["announcements","Announcements"]],
+  parent:[["dashboard","My Children"],["child-results","Child Results"],["my-attendance","Attendance"],["announcements","Announcements"]]
+};
+function portalChrome(active, body){
+  var role=primaryRole();
+  var nav=(PORTAL_NAV[role]||[]).map(function(n){
+    return '<a href="#/portal/'+n[0]+'" class="'+(active===n[0]?"on":"")+'">'+n[1]+"</a>";
+  }).join("");
+  app.innerHTML='<div class="portal"><aside class="side '+(isSuper()?"super":"")+'" id="side">'+
+  '<div class="crest" aria-hidden="true">QRC</div><p><b>'+esc(SCHOOL.short)+'</b><br><span class="role">'+esc((role||"no role").replace("_"," "))+'</span></p>'+
+  '<p style="font-size:.88rem;opacity:.9">'+esc(state.profile?state.profile.full_name:(state.user?state.user.email:""))+'</p>'+
+  nav+'<hr style="opacity:.3"><a href="#/">Public Website</a><a href="#" id="logout">Sign Out</a></aside>'+
+  '<div class="main"><button class="btn small burger noprint" id="burger" aria-label="Open menu">Menu</button>'+body+"</div></div>";
+  document.getElementById("burger").addEventListener("click",function(){document.getElementById("side").classList.toggle("open");});
+  document.getElementById("logout").addEventListener("click",function(e){
+    e.preventDefault();sb.auth.signOut().then(function(){state.user=null;state.roles=[];state.profile=null;go("");render();});
+  });
+  window.scrollTo(0,0);
+}
+function statCards(items){
+  return '<div class="grid">'+items.map(function(i){
+    return '<div class="card"><div class="stat" id="stat-'+i[1]+'">–</div><div class="sans">'+i[0]+"</div></div>";
+  }).join("")+"</div>";
+}
+function fillCount(table,id,filter){
+  var q=sb.from(table).select("id",{count:"exact",head:true});
+  if(filter) q=filter(q);
+  q.then(function(r){var el=document.getElementById("stat-"+id);if(el)el.textContent=(r.count==null?"–":r.count);});
+}
+function portalPage(section){
+  if(!configured) return setupScreen();
+  if(!state.user) return go("login");
+  var role=primaryRole();
+  if(!role){
+    portalChrome("dashboard",'<h2 class="sans">Account Pending</h2><div class="msg info">Your account has no role yet. The school Super Admin must assign your role before you can use the portal.</div>');
+    return;
+  }
+  section=section||"dashboard";
+  var allowed=(PORTAL_NAV[role]||[]).some(function(n){return n[0]===section;});
+  if(!allowed) section="dashboard";
+
+  if(section==="dashboard"){
+    var cards = isAdmin() ? [["Students","students"],["Teachers","teachers"],["Classes","classes"],["Admission enquiries","apps"]]
+      : role==="teacher" ? [["My class assignments","assign"],["Announcements","ann"]]
+      : [["Announcements","ann"],["Upcoming events","ev"]];
+    portalChrome(section,'<h2 class="sans">Welcome'+(state.profile?", "+esc(state.profile.full_name.split(" ")[0]):"")+'</h2>'+
+      '<p class="sans">'+esc(SCHOOL.name)+' · '+esc(SCHOOL.motto)+'</p>'+statCards(cards)+
+      '<div id="dash-ann">'+emptyBox("No announcements yet.")+'</div>');
+    if(isAdmin()){fillCount("students","students");fillCount("user_roles","teachers",function(q){return q.eq("role","teacher");});
+      fillCount("classes","classes");fillCount("admission_applications","apps",function(q){return q.eq("status","new");});}
+    if(role==="teacher") fillCount("teacher_assignments","assign",function(q){return q.eq("teacher_id",state.user.id);});
+    fillCount("announcements","ann"); fillCount("events","ev");
+    loadAnnouncements("dash-ann");
+    return;
+  }
+  if(section==="codes") return pageCodes();
+  if(section==="admins") return pageAdmins();
+  if(section==="announcements"){
+    portalChrome(section,'<h2 class="sans">Announcements</h2>'+
+      (isAdmin()?'<div class="card"><h3>New Announcement</h3><div id="ann-msg"></div><form id="ann-form"><label>Title</label><input id="ann-title" required maxlength="160"><label>Message</label><textarea id="ann-body" rows="4" required maxlength="4000"></textarea><label>Audience</label><select id="ann-aud"><option value="all">Everyone</option><option value="students">Students</option><option value="parents">Parents</option><option value="teachers">Teachers</option></select><p><button class="btn">Publish</button></p></form></div>':"")+
+      '<div id="ann-list" style="margin-top:1rem">'+emptyBox("Loading...")+"</div>");
+    loadAnnouncements("ann-list");
+    if(isAdmin()) document.getElementById("ann-form").addEventListener("submit",function(e){
+      e.preventDefault();
+      sb.from("announcements").insert({title:val("ann-title"),body:val("ann-body"),audience:val("ann-aud"),author_id:state.user.id,status:"published"})
+      .then(function(r){
+        document.getElementById("ann-msg").innerHTML=r.error?'<div class="msg err">Could not publish.</div>':'<div class="msg ok">Announcement published.</div>';
+        if(!r.error){e.target.reset();loadAnnouncements("ann-list");}
+      });
+    });
+    return;
+  }
+  if(section==="admissions-admin"){
+    portalChrome(section,'<h2 class="sans">Admission Enquiries</h2><div id="apps">'+emptyBox("Loading...")+"</div>");
+    sb.from("admission_applications").select("*").order("created_at",{ascending:false}).limit(100).then(function(r){
+      var el=document.getElementById("apps");
+      if(!r.data||!r.data.length){el.innerHTML=emptyBox("No admission enquiries yet.");return;}
+      el.innerHTML='<div class="tablewrap"><table><thead><tr><th>Date</th><th>Guardian</th><th>Phone</th><th>Child</th><th>Class</th><th>Status</th></tr></thead><tbody>'+
+        r.data.map(function(a){return "<tr><td>"+esc((a.created_at||"").slice(0,10))+"</td><td>"+esc(a.guardian_name)+"</td><td>"+esc(a.phone)+"</td><td>"+esc(a.child_name)+"</td><td>"+esc(a.class_applying)+"</td><td>"+esc(a.status)+"</td></tr>";}).join("")+"</tbody></table></div>";
+    });
+    return;
+  }
+  if(section==="students"||section==="teachers"||section==="classes"){
+    portalChrome(section,'<h2 class="sans">'+esc(section==="classes"?"Classes and Subjects":section[0].toUpperCase()+section.slice(1))+'</h2><div id="list">'+emptyBox("Loading...")+"</div>"+
+      '<p class="sans">Full create and edit screens for this module are in the next build phase. Records already in the database are listed here.</p>');
+    var table=section==="students"?"students":section==="classes"?"classes":"profiles";
+    var q=sb.from(table).select("*").limit(100);
+    q.then(function(r){
+      var el=document.getElementById("list");
+      if(r.error||!r.data||!r.data.length){el.innerHTML=emptyBox("No records yet.");return;}
+      var cols=Object.keys(r.data[0]).slice(0,6);
+      el.innerHTML='<div class="tablewrap"><table><thead><tr>'+cols.map(function(c){return "<th>"+esc(c)+"</th>";}).join("")+"</tr></thead><tbody>"+
+        r.data.map(function(row){return "<tr>"+cols.map(function(c){return "<td>"+esc(row[c])+"</td>";}).join("")+"</tr>";}).join("")+"</tbody></table></div>";
+    });
+    return;
+  }
+  if(section==="my-results"||section==="child-results"){
+    portalChrome(section,'<h2 class="sans">Results</h2><p>Results are viewed with the result-checking code issued by the school Super Admin.</p><p><a class="btn" href="#/results">Check Result with Code</a></p>');
+    return;
+  }
+  // Remaining sections: honest placeholder, data model already in SQL.
+  var titles={"attendance":"Attendance","results-admin":"Results Administration","content":"Website Content","my-classes":"My Classes","scores":"Enter Scores","timetable":"Timetable","my-attendance":"Attendance","settings":"School Settings","audit":"Audit Logs"};
+  portalChrome(section,'<h2 class="sans">'+esc(titles[section]||section)+'</h2>'+
+    emptyBox("This module is part of the next build phase. Its database tables and security rules are already in supabase/migrations/001_init.sql."));
+}
+function loadAnnouncements(id){
+  sb.from("announcements").select("title,body,audience,created_at").eq("status","published").order("created_at",{ascending:false}).limit(20)
+  .then(function(r){
+    var el=document.getElementById(id); if(!el) return;
+    if(!r.data||!r.data.length){el.innerHTML=emptyBox("No announcements yet.");return;}
+    el.innerHTML=r.data.map(function(a){
+      return '<article class="card" style="margin-bottom:.8rem"><span class="tag rose">'+esc(a.audience)+'</span><h3>'+esc(a.title)+'</h3><p>'+esc(a.body)+'</p><small>'+esc((a.created_at||"").slice(0,10))+"</small></article>";
+    }).join("");
+  });
+}
+
+/* Super Admin: admin accounts (role changes enforced by RLS + guard trigger) */
+function pageAdmins(){
+  portalChrome("admins",'<h2 class="sans">Admin Accounts</h2>'+
+  '<div class="msg info">Only the Super Admin can grant or remove the admin role. The person must first register an account; then paste their user ID from Supabase Authentication to grant admin. Normal admins can never create a Super Admin.</div>'+
+  '<div class="card"><h3>Grant Admin Role</h3><div id="adm-msg2"></div><form id="grant-form"><label>User ID (UUID from Supabase Auth)</label><input id="grant-uid" required><p><button class="btn">Make Admin</button></p></form></div>'+
+  '<h3 class="sans">Current Admins</h3><div id="admin-list">'+emptyBox("Loading...")+"</div>");
+  function refresh(){
+    sb.from("user_roles").select("user_id,role,created_at").in("role",["admin","super_admin"]).then(function(r){
+      var el=document.getElementById("admin-list");
+      if(!r.data||!r.data.length){el.innerHTML=emptyBox("No admins found.");return;}
+      el.innerHTML='<div class="tablewrap"><table><thead><tr><th>User ID</th><th>Role</th><th>Since</th><th></th></tr></thead><tbody>'+
+      r.data.map(function(x){return "<tr><td>"+esc(x.user_id)+"</td><td>"+esc(x.role)+"</td><td>"+esc((x.created_at||"").slice(0,10))+"</td><td>"+
+        (x.role==="admin"?'<button class="btn small alt" data-revoke="'+esc(x.user_id)+'">Remove Admin</button>':"")+"</td></tr>";}).join("")+"</tbody></table></div>";
+      Array.prototype.forEach.call(el.querySelectorAll("[data-revoke]"),function(b){
+        b.addEventListener("click",function(){
+          if(!confirm("Remove admin role from this user?"))return;
+          sb.from("user_roles").delete().eq("user_id",b.getAttribute("data-revoke")).eq("role","admin").then(refresh);
+        });
+      });
+    });
+  }
+  refresh();
+  document.getElementById("grant-form").addEventListener("submit",function(e){
+    e.preventDefault();
+    sb.from("user_roles").insert({user_id:val("grant-uid"),role:"admin",assigned_by:state.user.id}).then(function(r){
+      document.getElementById("adm-msg2").innerHTML=r.error?'<div class="msg err">Could not grant admin. Check the user ID.</div>':'<div class="msg ok">Admin role granted.</div>';
+      if(!r.error){e.target.reset();refresh();}
+    });
+  });
+}
+
+/* Super Admin only: result codes. Generation/revocation run in SQL RPCs
+   that re-check the super_admin role server-side; a normal admin calling
+   them directly is rejected by the database. */
+function pageCodes(){
+  portalChrome("codes",'<h2 class="sans">Result-Checking Codes</h2>'+
+  '<div class="msg info">Super Admin only. Codes are stored hashed; the plain code is shown once at generation. Print or copy it immediately.</div>'+
+  '<div class="card"><h3>Generate Code</h3><div id="code-msg"></div><form id="code-form">'+
+  '<label>Student admission number</label><input id="c-adm" required>'+
+  '<label>Session (e.g. 2026/2027)</label><input id="c-session" required>'+
+  '<label>Term</label><select id="c-term"><option>First Term</option><option>Second Term</option><option>Third Term</option></select>'+
+  '<label>Maximum uses</label><input id="c-uses" type="number" min="1" max="20" value="1" required>'+
+  '<label>Expiry date (optional)</label><input id="c-exp" type="date">'+
+  '<p><button class="btn" type="submit" id="c-btn">Generate Code</button></p></form><div id="code-out"></div></div>'+
+  '<h3 class="sans">Generated Codes (metadata only)</h3><div id="code-list">'+emptyBox("Loading...")+"</div>");
+  function refresh(){
+    sb.from("result_access_codes").select("id,admission_number,session_name,term_name,max_uses,used_count,status,expires_at,created_at")
+    .order("created_at",{ascending:false}).limit(100).then(function(r){
+      var el=document.getElementById("code-list");
+      if(!r.data||!r.data.length){el.innerHTML=emptyBox("No codes generated yet.");return;}
+      el.innerHTML='<div class="tablewrap"><table><thead><tr><th>Admission No</th><th>Session</th><th>Term</th><th>Uses</th><th>Status</th><th>Expires</th><th></th></tr></thead><tbody>'+
+      r.data.map(function(c){return "<tr><td>"+esc(c.admission_number)+"</td><td>"+esc(c.session_name)+"</td><td>"+esc(c.term_name)+"</td><td>"+c.used_count+"/"+c.max_uses+"</td><td>"+esc(c.status)+"</td><td>"+esc((c.expires_at||"").slice(0,10))+"</td><td>"+
+        (c.status==="unused"?'<button class="btn small alt" data-revoke-code="'+c.id+'">Revoke</button>':"")+"</td></tr>";}).join("")+"</tbody></table></div>";
+      Array.prototype.forEach.call(el.querySelectorAll("[data-revoke-code]"),function(b){
+        b.addEventListener("click",function(){
+          if(!confirm("Revoke this code? It will stop working immediately."))return;
+          sb.rpc("revoke_result_code",{p_code_id:b.getAttribute("data-revoke-code")}).then(refresh);
+        });
+      });
+    });
+  }
+  refresh();
+  document.getElementById("code-form").addEventListener("submit",function(e){
+    e.preventDefault();
+    var btn=document.getElementById("c-btn"),msg=document.getElementById("code-msg"),out=document.getElementById("code-out");
+    btn.disabled=true;msg.innerHTML="";
+    sb.rpc("generate_result_code",{
+      p_admission_number:val("c-adm"),p_session_name:val("c-session"),p_term_name:val("c-term"),
+      p_max_uses:parseInt(val("c-uses"),10)||1,
+      p_expires_at:val("c-exp")?new Date(val("c-exp")).toISOString():null
+    }).then(function(r){
+      btn.disabled=false;
+      if(r.error||!r.data){msg.innerHTML='<div class="msg err">Code generation failed. Only the Super Admin can generate codes.</div>';return;}
+      out.innerHTML='<div class="msg ok">Code for '+esc(val("c-adm"))+': <b style="font-size:1.3rem;letter-spacing:.1em">'+esc(r.data)+'</b><br>Copy or print it now. It cannot be shown again.</div>';
+      refresh();
+    });
+  });
+}
+
+/* ---------- router ---------- */
+function render(){
+  var r=route();
+  if(r[0]==="portal") return portalPage(r[1]);
+  switch(r[0]){
+    case undefined: case "": return pageHome();
+    case "about": return pageAbout();
+    case "academics": return pageAcademics();
+    case "admissions": return pageAdmissions();
+    case "news": return pageNews();
+    case "events": return pageEvents();
+    case "gallery": return pageGallery();
+    case "contact": return pageContact();
+    case "results": return pageResults();
+    case "login": return pageLogin();
+    default: return pageHome();
+  }
+}
+window.addEventListener("hashchange",render);
+loadSession().then(render);
+})();
