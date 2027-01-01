@@ -906,3 +906,20 @@ header.site{position:sticky!important;top:0!important;z-index:70!important}
   .bank-transfer-number{font-size:clamp(1.3rem,7.5vw,1.6rem)}
   .bank-copy-btn{margin-right:-.35rem}
 }
+
+/* Fees page: compact session/term filters + empty states */
+.dash-filters label{margin:0}
+.dash-filters label select{margin-top:.35rem}
+#fees-box .bank-transfer-card{margin-bottom:.75rem}
+#fees-box .dash-filters{margin:0 0 .75rem}
+#fees-box .empty{padding:1.1rem 1rem}
+#fees-box .grid{margin:.75rem 0;gap:.75rem}
+@media(max-width:640px){
+  .dash-filters{display:grid;grid-template-columns:1fr 1fr;gap:.65rem;margin:.75rem 0}
+  .dash-filters label{min-width:0;font-size:.85rem}
+  .dash-filters label select{padding:.65rem .6rem;min-height:48px}
+  #fees-box .empty{padding:.9rem .85rem;font-size:.94rem;line-height:1.45}
+  #fees-box>.card{margin:.75rem 0!important}
+  #fees-box .grid{gap:.65rem;margin:.65rem 0}
+  #fees-box h3{margin:.9rem 0 .5rem}
+}
