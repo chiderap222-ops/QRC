@@ -4229,8 +4229,7 @@ function pageResultsAdmin(){
     '<label>Class<select id="pub-class">'+classOptions("","All classes")+'</select></label>'+
     '</div>'+
     '<section class="completeness" aria-labelledby="completeness-title">'+
-    '<div class="completeness-head"><div><h3 id="completeness-title">Score Submission Status</h3>'+
-</div>'+
+    '<div class="completeness-head"><div><h3 id="completeness-title">Score Submission Status</h3></div>'+
     '<button type="button" class="btn alt small" id="completeness-refresh">Refresh status</button></div>'+
     '<div id="pub-completeness">'+emptyBox("Loading score submission status...")+"</div></section>"+
     '<div id="pub-counts">'+emptyBox("Loading score counts...")+"</div>"+
