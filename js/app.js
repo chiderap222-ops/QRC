@@ -1722,41 +1722,131 @@ function pageAdminStudents(){
   portalChrome("students",
     '<h2 class="sans">Students</h2><div id="students-msg" aria-live="polite"></div>'+
     '<div class="card" style="margin-bottom:1rem"><h3>Student Registrations</h3>'+
-    '<label for="students-search">Search registrations</label>'+
-    '<input id="students-search" type="search" placeholder="Name, class, admission number or guardian phone" autocomplete="off">'+
+    '<label for="students-search">Search students</label>'+
+    '<div class="assignment-search">'+
+    '<input id="students-search" type="search" placeholder="Name, email, class, admission number or guardian" autocomplete="off">'+
+    '<button type="button" class="btn" id="students-search-btn">Search</button>'+
+    '<button type="button" class="btn alt" id="students-search-clear">Clear</button>'+
+    '</div>'+
+    '<p class="subject-pager-note" id="students-search-count" aria-live="polite">Loading students...</p>'+
     '<div id="student-registrations" style="margin-top:1rem">'+emptyBox("Loading...")+'</div></div>'+
     '<div class="card"><h3>Official Student Records</h3><div id="official-students">'+emptyBox("Loading...")+'</div></div>');
 
-  var registrations=[], official=[];
+  var registrations=[], official=[], profilesById={}, studentAccountIds={};
+  var registrationsLoaded=false, accountsLoaded=false, officialLoaded=false;
   pagerReset("student-registrations"); pagerReset("official-students");
   var box=document.getElementById("student-registrations");
   var msg=document.getElementById("students-msg");
+  var searchInput=document.getElementById("students-search");
+  var countEl=document.getElementById("students-search-count");
 
   function statusOf(r){return r.admission_number?"assigned":(r.admission_number_status||"pending");}
-  function renderRegistrations(){
-    var q=document.getElementById("students-search").value||"";
-    var rows=registrations.filter(function(r){
-      return searchMatch(q,[r.full_name,r.current_class,r.admission_number,
-        r.guardian_name,r.guardian_phone,r.guardian_email,r.track,
-        r.academic_session,r.current_term,statusOf(r)]);
+  /* Registration rows are enriched with the account profile (name,
+     email, phone). Student accounts with no student_details row yet
+     (registered before details were saved, or email confirmation was
+     pending) are merged in too, so searching a student's name finds
+     them instead of showing nothing. */
+  function displayRegistrations(){
+    var seen={}, rows=registrations.map(function(r){
+      seen[r.user_id]=true;
+      var profile=profilesById[r.user_id]||{};
+      var row={};
+      Object.keys(r).forEach(function(k){row[k]=r[k];});
+      row.full_name=r.full_name||profile.full_name||"";
+      row.email=profile.email||"";
+      row.phone=profile.phone||"";
+      return row;
     });
-    if(!registrations.length){box.innerHTML=emptyBox("No student registrations yet.");return;}
-    if(!rows.length){box.innerHTML=emptyBox("No registrations match that search.");return;}
+    Object.keys(studentAccountIds).forEach(function(uid){
+      if(seen[uid]) return;
+      var profile=profilesById[uid]||{};
+      rows.push({user_id:uid,full_name:profile.full_name||"",email:profile.email||"",
+        phone:profile.phone||"",current_class:"",admission_number:null,
+        admission_number_status:"pending",guardian_name:"",guardian_phone:"",
+        guardian_email:"",_incomplete:true});
+    });
+    return rows;
+  }
+  function renderRegistrations(){
+    if(!box||!searchInput) return;
+    var q=searchInput.value||"";
+    var all=displayRegistrations();
+    var rows=all.filter(function(r){
+      return searchMatch(q,[r.full_name,r.email,r.phone,r.current_class,
+        r.admission_number,r.guardian_name,r.guardian_phone,r.guardian_email,
+        r.track,r.academic_session,r.current_term,statusOf(r),
+        r._incomplete?"registration incomplete":""]);
+    });
+    if(countEl){
+      countEl.textContent=(!registrationsLoaded&&!accountsLoaded)
+        ? "Loading students..."
+        : (q.trim()
+          ? rows.length+" student"+(rows.length===1?"":"s")+" found."
+          : all.length+" student"+(all.length===1?"":"s")+".");
+    }
+    if(!registrationsLoaded&&!accountsLoaded){
+      box.innerHTML=emptyBox("Loading..."); return;
+    }
+    if(!all.length){box.innerHTML=emptyBox("No student registrations yet.");return;}
+    if(!rows.length){
+      box.innerHTML=emptyBox('No students match "'+q.trim()+'". Check the name, email, class, admission number or guardian, or tap Clear to see every student.');
+      return;
+    }
     box.innerHTML='<div class="tablewrap"><table><thead><tr><th>Student</th><th>Class</th><th>Admission number</th><th>Guardian</th><th>Assign number</th></tr></thead><tbody>'+
       pagerSlice("student-registrations",rows).map(function(r){
         var pending=!r.admission_number;
-        return '<tr><td><b>'+esc(r.full_name||"")+'</b></td><td>'+esc(r.current_class||"")+'</td>'+
+        return '<tr><td><b>'+esc(r.full_name||"")+'</b>'+
+          (r.email?'<br>'+esc(r.email):"")+'</td><td>'+esc(r.current_class||"—")+'</td>'+
           '<td>'+(pending?'<span class="tag rose">Pending</span>':'<b>'+esc(r.admission_number)+'</b>')+'</td>'+
-          '<td>'+esc(r.guardian_name||"")+(r.guardian_phone?'<br>'+esc(r.guardian_phone):"")+'</td>'+
-          '<td>'+(pending
+          '<td>'+esc(r.guardian_name||"")+(r.guardian_phone?'<br>'+esc(r.guardian_phone):"")+
+          (r.guardian_email?'<br>'+esc(r.guardian_email):"")+'</td>'+
+          '<td>'+(r._incomplete
+            ? '<span class="sans">Registration details incomplete</span>'
+            : pending
             ? '<span class="assign-row"><input id="assign-'+esc(r.user_id)+'" maxlength="40" placeholder="Manual number (optional)" aria-label="Manual admission number for '+esc(r.full_name||"student")+'">'+
               '<button type="button" class="btn small" data-assign="'+esc(r.user_id)+'">Assign</button></span>'
             : '<span class="sans">Assigned</span>')+'</td></tr>';
       }).join("")+'</tbody></table></div>'+pagerHtml("student-registrations",rows.length);
     pagerBind(box,"student-registrations",renderRegistrations);
   }
-  document.getElementById("students-search").addEventListener("input",function(){
-    pagerReset("student-registrations"); renderRegistrations();
+  function renderOfficial(){
+    var el=document.getElementById("official-students"); if(!el) return;
+    var q=searchInput?searchInput.value||"":"";
+    var rows=official.filter(function(row){
+      return searchMatch(q,[row.admission_number,row.full_name,row.gender,
+        row.date_of_birth,row.status]);
+    });
+    if(!officialLoaded){el.innerHTML=emptyBox("Loading...");return;}
+    if(!official.length){el.innerHTML=emptyBox("No official student records yet.");return;}
+    if(!rows.length){
+      el.innerHTML=emptyBox('No official student records match "'+q.trim()+'".');
+      return;
+    }
+    el.innerHTML='<p class="subject-pager-note">'+rows.length+" official record"+
+      (rows.length===1?"":"s")+(q.trim()?" found.":".")+'</p>'+
+      '<div class="tablewrap"><table><thead><tr><th>Admission number</th><th>Student</th><th>Gender</th><th>Date of birth</th><th>Status</th></tr></thead><tbody>'+
+      pagerSlice("official-students",rows).map(function(row){
+        return '<tr><td><b>'+esc(row.admission_number)+'</b></td><td>'+esc(row.full_name)+'</td><td>'+esc(row.gender||"")+'</td><td>'+esc(row.date_of_birth||"")+'</td><td>'+esc(row.status||"")+'</td></tr>';
+      }).join("")+'</tbody></table></div>'+pagerHtml("official-students",rows.length);
+    pagerBind(el,"official-students",renderOfficial);
+  }
+  function applyStudentSearch(){
+    pagerReset("student-registrations"); pagerReset("official-students");
+    renderRegistrations(); renderOfficial();
+  }
+  /* Live search as the admin types, plus Search / Clear buttons and
+     Enter, so the result is visible whichever way they use it. The
+     listeners are bound once, right after the page is drawn, and
+     re-render from the already-loaded data (including a query typed
+     while the data was still loading). */
+  searchInput.addEventListener("input",applyStudentSearch);
+  searchInput.addEventListener("search",applyStudentSearch);
+  searchInput.addEventListener("keydown",function(e){
+    if(e.key==="Enter"){e.preventDefault();applyStudentSearch();}
+  });
+  document.getElementById("students-search-btn").addEventListener("click",applyStudentSearch);
+  document.getElementById("students-search-clear").addEventListener("click",function(){
+    searchInput.value=""; applyStudentSearch(); searchInput.focus();
   });
   box.addEventListener("click",function(e){
     var btn=e.target.closest?e.target.closest("[data-assign]"):null;
@@ -1785,32 +1875,49 @@ function pageAdminStudents(){
   });
 
   function loadRegistrations(withStatus){
-    var cols="user_id,full_name,current_class,admission_number,guardian_name,guardian_phone,created_at"+
+    var cols="user_id,full_name,current_class,admission_number,guardian_name,guardian_phone,guardian_email,track,academic_session,current_term,created_at"+
       (withStatus?",admission_number_status":"");
     return sb.from("student_details").select(cols)
       .order("created_at",{ascending:false}).limit(1000).then(function(r){
         if(r.error&&withStatus) return loadRegistrations(false);
-        if(r.error){box.innerHTML=emptyBox("Student registrations could not be loaded.");return;}
+        registrationsLoaded=true;
+        if(r.error){
+          if(!accountsLoaded) box.innerHTML=emptyBox("Student registrations could not be loaded.");
+          renderRegistrations(); return;
+        }
         registrations=r.data||[];
         renderRegistrations();
+      },function(){
+        registrationsLoaded=true; renderRegistrations();
       });
   }
   loadRegistrations(true);
+  /* Account profiles + student roles, so search also matches the
+     student's own email/phone and finds student accounts that have
+     no registration-details row yet. Admins can read profiles and
+     roles for everyone (migration 001 RLS). */
+  Promise.all([
+    sb.from("profiles").select("id,full_name,email,phone").limit(1000),
+    sb.from("user_roles").select("user_id").eq("role","student").limit(1000)
+  ]).then(function(results){
+    (results[0].data||[]).forEach(function(profile){
+      profilesById[profile.id]=profile;
+    });
+    (results[1].data||[]).forEach(function(row){
+      studentAccountIds[row.user_id]=true;
+    });
+    accountsLoaded=true;
+    renderRegistrations();
+  },function(){
+    accountsLoaded=true; renderRegistrations();
+  });
 
-  function renderOfficial(){
-    var el=document.getElementById("official-students"); if(!el) return;
-    if(!official.length){el.innerHTML=emptyBox("No official student records yet.");return;}
-    el.innerHTML='<div class="tablewrap"><table><thead><tr><th>Admission number</th><th>Student</th><th>Gender</th><th>Date of birth</th><th>Status</th></tr></thead><tbody>'+
-      pagerSlice("official-students",official).map(function(row){
-        return '<tr><td><b>'+esc(row.admission_number)+'</b></td><td>'+esc(row.full_name)+'</td><td>'+esc(row.gender||"")+'</td><td>'+esc(row.date_of_birth||"")+'</td><td>'+esc(row.status||"")+'</td></tr>';
-      }).join("")+'</tbody></table></div>'+pagerHtml("official-students",official.length);
-    pagerBind(el,"official-students",renderOfficial);
-  }
   sb.from("students").select("admission_number,full_name,gender,date_of_birth,status")
     .order("full_name").limit(1000).then(function(r){
-      if(r.error){official=[];renderOfficial();return;}
-      official=r.data||[]; renderOfficial();
-    });
+      officialLoaded=true;
+      official=r.error?[]:(r.data||[]);
+      renderOfficial();
+    },function(){officialLoaded=true;official=[];renderOfficial();});
 }
 
 /* ---------- dashboard features (migration 008) ----------
