@@ -1756,6 +1756,24 @@ function pageAdminStudents(){
    (admin-editable) and reflect on every dashboard. */
 var DASH_SUBJECTS=["English Language","Mathematics","Civic Education","Basic Science","Basic Technology","Social Studies","Christian Religious Studies","Home Economics","Agricultural Science","Computer Studies","Business Studies","French","Igbo Language","Physical and Health Education","Cultural and Creative Arts","Biology","Chemistry","Physics","Further Mathematics","Literature in English","Government","Economics","Geography","History","Financial Accounting","Commerce","Marketing","Technical Drawing","Food and Nutrition","Data Processing"];
 var DASH_CLASSES=["JSS 1","JSS 2","JSS 3","SS 1","SS 2","SS 3"];
+/* Active subjects from the Classes and Subjects module. Null until
+   loaded (or when the table is empty / migration 018 not run), in
+   which case the built-in DASH_SUBJECTS list is used. */
+var DB_SUBJECT_NAMES=null;
+function subjectNames(){
+  return (DB_SUBJECT_NAMES&&DB_SUBJECT_NAMES.length)?DB_SUBJECT_NAMES:DASH_SUBJECTS;
+}
+function loadSubjectNames(){
+  return sb.from("subjects").select("name,is_active").order("name").limit(1000)
+    .then(function(r){
+      if(!r.error){
+        var names=(r.data||[]).filter(function(x){return x.is_active!==false;})
+          .map(function(x){return x.name;});
+        DB_SUBJECT_NAMES=names.length?names:null;
+      }
+      return subjectNames();
+    },function(){return subjectNames();});
+}
 var DASH_TERMS=["First Term","Second Term","Third Term"];
 function money(n){return "\u20A6"+Number(n||0).toLocaleString("en-NG",{maximumFractionDigits:2});}
 function dashSettings(){
@@ -1776,7 +1794,7 @@ function classOptions(sel,allLabel){
       return '<option'+(c===sel?" selected":"")+'>'+esc(c)+"</option>";}).join("");
 }
 function subjectOptions(sel){
-  return '<option value="">Select subject</option>'+DASH_SUBJECTS.map(function(s){
+  return '<option value="">Select subject</option>'+subjectNames().map(function(s){
     return '<option'+(s===sel?" selected":"")+'>'+esc(s)+"</option>";}).join("");
 }
 function dashMsg(id,text,ok){
@@ -2460,7 +2478,7 @@ function pageResources(){
         '<p><button class="btn" id="lr-btn">Share Resource</button></p></form></div>'
       : "")+
     '<div class="dash-filters"><label>Subject<select id="lr-f-subject"><option value="">All subjects</option>'+
-    DASH_SUBJECTS.map(function(s){return "<option>"+esc(s)+"</option>";}).join("")+'</select></label>'+
+    subjectNames().map(function(s){return "<option>"+esc(s)+"</option>";}).join("")+'</select></label>'+
     '<label>Type<select id="lr-f-type"><option value="">All types</option><option>Notes</option><option>Past Questions</option><option>Video</option><option>Audio</option><option>Document</option><option>Link</option><option>Other</option></select></label></div>'+
     '<div id="resources-list">'+emptyBox("Loading...")+"</div>");
   var rows=[];
@@ -2740,14 +2758,18 @@ function pageSubjectRegistration(){
   var settings={}, students=[], targetId=canTeach?null:state.user.id, targetClass=null, targetName=canTeach?null:((state.profile&&state.profile.full_name)||null);
   /* Selections live here, not only in the DOM, so ticking subjects
      on page 1 and moving to page 2 never loses them. */
-  var selectedSubjects={}, registeredRows=[];
+  var selectedSubjects={}, registeredRows=[], registrationLoaded=false;
   pagerReset("subject-registration");
+  loadSubjectNames().then(function(){
+    if(registrationLoaded&&document.getElementById("subj-box")) renderSubjects();
+  });
   function renderSubjects(registered){
     if(registered){
+      registrationLoaded=true;
       registeredRows=registered;
       selectedSubjects={};
       registered.forEach(function(r){
-        var match=DASH_SUBJECTS.filter(function(x){
+        var match=subjectNames().filter(function(x){
           return x.toLowerCase()===String(r.subject_name||"").toLowerCase();})[0];
         selectedSubjects[match||r.subject_name]=true;
       });
@@ -2764,13 +2786,13 @@ function pageSubjectRegistration(){
         : '<div class="msg info">Subject registration is currently closed by the school office.'+
           (canTeach?" Teachers and admins can still update registrations.":"")+"</div>")+
       '<p class="subject-pager-note" id="subj-selected-count"></p>'+
-      '<div class="subject-grid">'+pagerSlice("subject-registration",DASH_SUBJECTS).map(function(s){
+      '<div class="subject-grid">'+pagerSlice("subject-registration",subjectNames()).map(function(s){
         var reg=byName[s.toLowerCase()];
         return '<label class="subject-check"><input type="checkbox" value="'+esc(s)+'"'+
           (selectedSubjects[s]?" checked":"")+((!open&&!canTeach)?" disabled":"")+"> <span>"+esc(s)+
           (reg?' <small>registered by '+esc(reg.registered_by_role||"school")+"</small>":"")+
           "</span></label>";
-      }).join("")+"</div>"+pagerHtml("subject-registration",DASH_SUBJECTS.length)+
+      }).join("")+"</div>"+pagerHtml("subject-registration",subjectNames().length)+
       ((open||canTeach)?'<p style="margin-top:1rem"><button type="button" class="btn" id="subj-save">Save Subject Registration</button></p>':"");
     function paintSelectedCount(){
       var el=document.getElementById("subj-selected-count");
@@ -3011,10 +3033,10 @@ function pageAdminTeachers(){
   var teacherSel=document.getElementById("assign-teacher");
   function renderAssignSubjects(){
     var box=document.getElementById("assign-subjects"); if(!box) return;
-    box.innerHTML='<div class="subject-grid">'+pagerSlice("assign-subjects",DASH_SUBJECTS).map(function(sub){
+    box.innerHTML='<div class="subject-grid">'+pagerSlice("assign-subjects",subjectNames()).map(function(sub){
       return '<label class="subject-check"><input type="checkbox" value="'+esc(sub)+'"'+
         (selectedAssignSubjects[sub]?" checked":"")+'> <span>'+esc(sub)+"</span></label>";
-    }).join("")+"</div>"+pagerHtml("assign-subjects",DASH_SUBJECTS.length);
+    }).join("")+"</div>"+pagerHtml("assign-subjects",subjectNames().length);
     var note=document.getElementById("assign-selected-count");
     if(note) note.textContent=Object.keys(selectedAssignSubjects).length+
       " subject(s) selected. Selections are kept when you move between pages.";
@@ -3030,6 +3052,9 @@ function pageAdminTeachers(){
     pagerBind(box,"assign-subjects",renderAssignSubjects);
   }
   renderAssignSubjects();
+  loadSubjectNames().then(function(){
+    if(document.getElementById("assign-subjects")) renderAssignSubjects();
+  });
   function teacherLabel(t){
     return (t.full_name?t.full_name+" — ":"")+t.email;
   }
@@ -3215,6 +3240,531 @@ function pageAdminTeachers(){
     }
     loadAssignments();
   });
+}
+
+/* ----- Classes and Subjects (migration 018) -----
+   Admin and Super Admin create/edit/delete classes, subjects and
+   sessions/terms here. Active subjects saved here are what Subject
+   Registration, teacher assignment and Enter Scores list (with the
+   built-in list as fallback before migration 018 is run). */
+function pageClassesSubjects(){
+  var categories=["Science","Arts","Commercial","General"];
+  portalChrome("classes",
+    '<h2 class="sans">Classes and Subjects</h2><div id="cs-msg" aria-live="polite"></div>'+
+    '<div id="cs-summary"></div>'+
+
+    '<div class="card" style="margin-bottom:1rem"><h3 id="class-form-title">Add a Class</h3>'+
+    '<form id="class-form"><div class="dash-grid">'+
+    '<label>Class name<input id="cl-name" maxlength="60" placeholder="e.g. JSS 1A or SS 2 Science"></label>'+
+    '<label>Level<select id="cl-level">'+classOptions("JSS 1")+'</select></label>'+
+    '<label>Arm / section (optional)<input id="cl-arm" maxlength="30" placeholder="e.g. A, B, Science"></label>'+
+    '<label>Class teacher (optional)<select id="cl-teacher"><option value="">No class teacher</option></select></label>'+
+    '<label>Capacity (optional)<input id="cl-capacity" type="number" min="1" max="500" inputmode="numeric" placeholder="e.g. 40"></label>'+
+    '<label>Status<select id="cl-active"><option value="true">Active</option><option value="false">Inactive</option></select></label>'+
+    '</div><p class="cs-actions"><button class="btn" type="submit" id="cl-save">Save Class</button>'+
+    '<button class="btn alt" type="button" id="cl-cancel" style="display:none">Cancel Edit</button></p></form>'+
+    '<label for="class-search">Search classes</label>'+
+    '<input id="class-search" type="search" placeholder="Name, level, arm or teacher" autocomplete="off">'+
+    '<div id="classes-list">'+emptyBox("Loading classes...")+"</div></div>"+
+
+    '<div class="card" style="margin-bottom:1rem"><h3 id="subject-form-title">Add a Subject</h3>'+
+    '<form id="subject-form"><div class="dash-grid">'+
+    '<label>Subject name<input id="su-name" required maxlength="100" placeholder="e.g. Biology"></label>'+
+    '<label>Code (optional)<input id="su-code" maxlength="20" placeholder="e.g. BIO"></label>'+
+    '<label>Category<select id="su-category">'+categories.map(function(c){
+      return "<option>"+esc(c)+"</option>";}).join("")+'</select></label>'+
+    '<label>Status<select id="su-active"><option value="true">Active</option><option value="false">Inactive</option></select></label>'+
+    '</div><p class="sans" style="margin:.8rem 0 .2rem"><b>Applicable classes</b> '+
+    '<span class="cs-note">(leave all unticked for every class)</span></p>'+
+    '<div class="subject-grid cs-class-checks">'+DASH_CLASSES.map(function(c){
+      return '<label class="subject-check"><input type="checkbox" value="'+esc(c)+'"> <span>'+esc(c)+"</span></label>";
+    }).join("")+"</div>"+
+    '<p class="cs-actions"><button class="btn" type="submit" id="su-save">Save Subject</button>'+
+    '<button class="btn alt" type="button" id="su-cancel" style="display:none">Cancel Edit</button></p></form>'+
+    '<label for="subject-search">Search subjects</label>'+
+    '<input id="subject-search" type="search" placeholder="Name, code or category" autocomplete="off">'+
+    '<div id="subjects-list">'+emptyBox("Loading subjects...")+"</div></div>"+
+
+    '<div class="card" style="margin-bottom:1rem"><h3 id="session-form-title">Add a Session</h3>'+
+    '<form id="session-form"><div class="dash-grid">'+
+    '<label>Session<input id="se-name" required maxlength="20" placeholder="e.g. 2026/2027"></label>'+
+    '<label>Current session<select id="se-current"><option value="false">No</option><option value="true">Yes, this is the current session</option></select></label>'+
+    '<label>Starts (optional)<input id="se-starts" type="date"></label>'+
+    '<label>Ends (optional)<input id="se-ends" type="date"></label>'+
+    '</div><p class="cs-actions"><button class="btn" type="submit" id="se-save">Save Session</button>'+
+    '<button class="btn alt" type="button" id="se-cancel" style="display:none">Cancel Edit</button></p></form>'+
+    '<label for="session-search">Search sessions</label>'+
+    '<input id="session-search" type="search" placeholder="e.g. 2026/2027" autocomplete="off">'+
+    '<div id="sessions-list">'+emptyBox("Loading sessions...")+"</div></div>"+
+
+    '<div class="card"><h3 id="term-form-title">Add a Term</h3>'+
+    '<form id="term-form"><div class="dash-grid">'+
+    '<label>Session<select id="te-session"><option value="">Loading sessions...</option></select></label>'+
+    '<label>Term<select id="te-name">'+termOptions("First Term")+'</select></label>'+
+    '<label>Starts (optional)<input id="te-starts" type="date"></label>'+
+    '<label>Ends (optional)<input id="te-ends" type="date"></label>'+
+    '<label>Results published<select id="te-published"><option value="false">No</option><option value="true">Yes</option></select></label>'+
+    '<label>Results locked<select id="te-locked"><option value="false">No</option><option value="true">Yes</option></select></label>'+
+    '</div><p class="cs-actions"><button class="btn" type="submit" id="te-save">Save Term</button>'+
+    '<button class="btn alt" type="button" id="te-cancel" style="display:none">Cancel Edit</button></p></form>'+
+    '<label for="term-search">Search terms</label>'+
+    '<input id="term-search" type="search" placeholder="Session or term" autocomplete="off">'+
+    '<div id="terms-list">'+emptyBox("Loading terms...")+"</div></div>");
+
+  var classes=[], subjects=[], sessions=[], terms=[], teachers=[], settings={};
+  var editingClass=null, editingSubject=null, editingSession=null, editingTerm=null;
+  ["cs-classes","cs-subjects","cs-sessions","cs-terms"].forEach(pagerReset);
+
+  function teacherLabel(t){return (t.full_name?t.full_name+" — ":"")+t.email;}
+  function teacherName(id){
+    var t=teachers.filter(function(x){return x.user_id===id;})[0];
+    return t?teacherLabel(t):"";
+  }
+  function sessionName(id){
+    var s=sessions.filter(function(x){return x.id===id;})[0];
+    return s?s.name:"";
+  }
+  function fail(action,error){
+    dashMsg("cs-msg",setupMissing(error)
+      ? "Classes and Subjects is not switched on yet. Run migration 018 in Supabase, then try again. ("+(error.message||"")+")"
+      : "Could not "+action+". "+((error&&error.message)||"Please try again."));
+  }
+  function renderSummary(){
+    var el=document.getElementById("cs-summary"); if(!el) return;
+    var current=sessions.filter(function(s){return s.is_current;})[0];
+    el.innerHTML='<div class="dash-grid cs-summary">'+
+      '<div class="card"><h3>'+classes.length+'</h3><p class="sans">Classes ('+
+        classes.filter(function(c){return c.is_active!==false;}).length+' active)</p></div>'+
+      '<div class="card"><h3>'+subjects.length+'</h3><p class="sans">Subjects ('+
+        subjects.filter(function(s){return s.is_active!==false;}).length+' active)</p></div>'+
+      '<div class="card"><h3>'+esc(current?current.name:(settings.current_session||"—"))+
+        '</h3><p class="sans">Current session'+
+        (settings.current_term?" &middot; "+esc(settings.current_term):"")+"</p></div>"+
+      '<div class="card"><h3>'+sessions.length+' / '+terms.length+
+        '</h3><p class="sans">Sessions / terms</p></div></div>';
+  }
+  function actionButtons(kind,id,active){
+    return '<button type="button" class="btn small alt" data-cs-edit="'+kind+
+      '" data-id="'+esc(id)+'">Edit</button> '+
+      '<button type="button" class="btn small alt" data-cs-toggle="'+kind+
+      '" data-id="'+esc(id)+'">'+(active?"Deactivate":"Activate")+"</button> "+
+      '<button type="button" class="btn small alt" data-cs-delete="'+kind+
+      '" data-id="'+esc(id)+'">Delete</button>';
+  }
+  function renderClasses(){
+    var el=document.getElementById("classes-list"); if(!el) return;
+    var q=val("class-search").toLowerCase();
+    var shown=classes.filter(function(c){
+      return !q||[c.name,c.level,c.arm,teacherName(c.class_teacher_id)]
+        .join(" ").toLowerCase().indexOf(q)>=0;});
+    if(!shown.length){
+      el.innerHTML=emptyBox(classes.length
+        ? "No class matches that search."
+        : "No classes yet. Add the first class above, for example JSS 1A.");
+      return;
+    }
+    el.innerHTML='<div class="tablewrap"><table><thead><tr><th>Class</th><th>Level</th>'+
+      '<th>Arm</th><th>Class Teacher</th><th>Capacity</th><th>Status</th><th></th></tr></thead><tbody>'+
+      pagerSlice("cs-classes",shown).map(function(c){
+        return "<tr><td><b>"+esc(c.name)+"</b></td><td>"+esc(c.level||"")+"</td><td>"+
+          esc(c.arm||"—")+"</td><td>"+esc(teacherName(c.class_teacher_id)||"—")+"</td><td>"+
+          esc(c.capacity==null?"—":c.capacity)+"</td><td>"+
+          (c.is_active===false?'<span class="tag">Inactive</span>':'<span class="tag rose">Active</span>')+
+          "</td><td>"+actionButtons("class",c.id,c.is_active!==false)+"</td></tr>";
+      }).join("")+"</tbody></table></div>"+pagerHtml("cs-classes",shown.length);
+    pagerBind(el,"cs-classes",renderClasses);
+  }
+  function renderSubjects(){
+    var el=document.getElementById("subjects-list"); if(!el) return;
+    var q=val("subject-search").toLowerCase();
+    var shown=subjects.filter(function(s){
+      return !q||[s.name,s.code,s.category,(s.applicable_classes||[]).join(" ")]
+        .join(" ").toLowerCase().indexOf(q)>=0;});
+    if(!shown.length){
+      el.innerHTML=emptyBox(subjects.length
+        ? "No subject matches that search."
+        : "No subjects yet. Add the first subject above.");
+      return;
+    }
+    el.innerHTML='<div class="tablewrap"><table><thead><tr><th>Subject</th><th>Code</th>'+
+      '<th>Category</th><th>Applicable Classes</th><th>Status</th><th></th></tr></thead><tbody>'+
+      pagerSlice("cs-subjects",shown).map(function(s){
+        var app=(s.applicable_classes&&s.applicable_classes.length)
+          ? s.applicable_classes.join(", ") : "All classes";
+        return "<tr><td><b>"+esc(s.name)+"</b></td><td>"+esc(s.code||"—")+"</td><td>"+
+          esc(s.category||"General")+"</td><td>"+esc(app)+"</td><td>"+
+          (s.is_active===false?'<span class="tag">Inactive</span>':'<span class="tag rose">Active</span>')+
+          "</td><td>"+actionButtons("subject",s.id,s.is_active!==false)+"</td></tr>";
+      }).join("")+"</tbody></table></div>"+pagerHtml("cs-subjects",shown.length);
+    pagerBind(el,"cs-subjects",renderSubjects);
+  }
+  function renderSessions(){
+    var el=document.getElementById("sessions-list"); if(!el) return;
+    var q=val("session-search").toLowerCase();
+    var shown=sessions.filter(function(s){
+      return !q||String(s.name||"").toLowerCase().indexOf(q)>=0;});
+    var sel=document.getElementById("te-session");
+    if(sel){
+      var keep=sel.value;
+      sel.innerHTML=sessions.length
+        ? sessions.map(function(s){
+            return '<option value="'+esc(s.id)+'">'+esc(s.name)+
+              (s.is_current?" (current)":"")+"</option>";}).join("")
+        : '<option value="">Add a session first</option>';
+      if(keep&&sessions.some(function(s){return s.id===keep;})) sel.value=keep;
+    }
+    if(!shown.length){
+      el.innerHTML=emptyBox(sessions.length
+        ? "No session matches that search."
+        : "No sessions yet. Add a session above, for example 2026/2027.");
+      return;
+    }
+    el.innerHTML='<div class="tablewrap"><table><thead><tr><th>Session</th><th>Starts</th>'+
+      '<th>Ends</th><th>Status</th><th></th></tr></thead><tbody>'+
+      pagerSlice("cs-sessions",shown).map(function(s){
+        return "<tr><td><b>"+esc(s.name)+"</b></td><td>"+esc(s.starts_on||"—")+"</td><td>"+
+          esc(s.ends_on||"—")+"</td><td>"+
+          (s.is_current?'<span class="tag rose">Current</span>':'<span class="tag">Past / upcoming</span>')+
+          '</td><td><button type="button" class="btn small alt" data-cs-edit="session" data-id="'+
+          esc(s.id)+'">Edit</button> '+
+          (s.is_current?"":'<button type="button" class="btn small alt" data-cs-current="'+
+            esc(s.id)+'">Make Current</button> ')+
+          '<button type="button" class="btn small alt" data-cs-delete="session" data-id="'+
+          esc(s.id)+'">Delete</button></td></tr>';
+      }).join("")+"</tbody></table></div>"+pagerHtml("cs-sessions",shown.length);
+    pagerBind(el,"cs-sessions",renderSessions);
+  }
+  function renderTerms(){
+    var el=document.getElementById("terms-list"); if(!el) return;
+    var q=val("term-search").toLowerCase();
+    var shown=terms.filter(function(t){
+      return !q||[sessionName(t.session_id),t.name].join(" ").toLowerCase().indexOf(q)>=0;});
+    if(!shown.length){
+      el.innerHTML=emptyBox(terms.length
+        ? "No term matches that search."
+        : "No terms yet. Add First, Second and Third Term for the session above.");
+      return;
+    }
+    el.innerHTML='<div class="tablewrap"><table><thead><tr><th>Session</th><th>Term</th>'+
+      '<th>Starts</th><th>Ends</th><th>Results</th><th></th></tr></thead><tbody>'+
+      pagerSlice("cs-terms",shown).map(function(t){
+        return "<tr><td>"+esc(sessionName(t.session_id))+"</td><td><b>"+esc(t.name)+
+          "</b></td><td>"+esc(t.starts_on||"—")+"</td><td>"+esc(t.ends_on||"—")+"</td><td>"+
+          (t.results_locked?'<span class="tag">Locked</span> '
+            :t.results_published?'<span class="tag rose">Published</span> '
+            :'<span class="tag">Not published</span> ')+
+          '</td><td><button type="button" class="btn small alt" data-cs-edit="term" data-id="'+
+          esc(t.id)+'">Edit</button> '+
+          '<button type="button" class="btn small alt" data-cs-delete="term" data-id="'+
+          esc(t.id)+'">Delete</button></td></tr>';
+      }).join("")+"</tbody></table></div>"+pagerHtml("cs-terms",shown.length);
+    pagerBind(el,"cs-terms",renderTerms);
+  }
+  function renderAll(){
+    renderSummary(); renderClasses(); renderSubjects();
+    renderSessions(); renderTerms();
+  }
+  function loadAll(){
+    return Promise.all([
+      sb.from("classes").select("*").order("level").order("name").limit(1000),
+      sb.from("subjects").select("*").order("name").limit(1000),
+      sb.from("academic_sessions").select("*").order("name",{ascending:false}).limit(1000),
+      sb.from("terms").select("*").order("name").limit(1000),
+      sb.rpc("list_teachers_for_assignment"),
+      dashSettings()
+    ]).then(function(r){
+      if(r[0].error) fail("load classes",r[0].error); else classes=r[0].data||[];
+      if(r[1].error) fail("load subjects",r[1].error); else subjects=r[1].data||[];
+      if(r[2].error) fail("load sessions",r[2].error); else sessions=r[2].data||[];
+      if(r[3].error) fail("load terms",r[3].error); else terms=r[3].data||[];
+      teachers=(r[4].error?[]:r[4].data)||[];
+      settings=r[5]||{};
+      var sel=document.getElementById("cl-teacher");
+      if(sel){
+        var keep=sel.value;
+        sel.innerHTML='<option value="">No class teacher</option>'+teachers.map(function(t){
+          return '<option value="'+esc(t.user_id)+'">'+esc(teacherLabel(t))+"</option>";
+        }).join("");
+        if(keep) sel.value=keep;
+      }
+      /* Keep the shared subject list in step with this page. */
+      DB_SUBJECT_NAMES=subjects.filter(function(s){return s.is_active!==false;})
+        .map(function(s){return s.name;});
+      if(!DB_SUBJECT_NAMES.length) DB_SUBJECT_NAMES=null;
+      renderAll();
+    });
+  }
+  function resetClassForm(){
+    editingClass=null;
+    document.getElementById("class-form").reset();
+    document.getElementById("class-form-title").textContent="Add a Class";
+    document.getElementById("cl-save").textContent="Save Class";
+    document.getElementById("cl-cancel").style.display="none";
+  }
+  function resetSubjectForm(){
+    editingSubject=null;
+    document.getElementById("subject-form").reset();
+    document.getElementById("subject-form-title").textContent="Add a Subject";
+    document.getElementById("su-save").textContent="Save Subject";
+    document.getElementById("su-cancel").style.display="none";
+  }
+  function resetSessionForm(){
+    editingSession=null;
+    document.getElementById("session-form").reset();
+    document.getElementById("session-form-title").textContent="Add a Session";
+    document.getElementById("se-save").textContent="Save Session";
+    document.getElementById("se-cancel").style.display="none";
+  }
+  function resetTermForm(){
+    editingTerm=null;
+    document.getElementById("term-form").reset();
+    document.getElementById("term-form-title").textContent="Add a Term";
+    document.getElementById("te-save").textContent="Save Term";
+    document.getElementById("te-cancel").style.display="none";
+    renderSessions();
+  }
+  function saveRow(table,payload,id){
+    var q=id?sb.from(table).update(payload).eq("id",id).select()
+             :sb.from(table).insert(payload).select();
+    return q.then(function(r){
+      if(r.error) throw r.error;
+      if(!r.data||!r.data.length)
+        throw new Error("Nothing was saved. Only Admin and Super Admin can manage this.");
+      return r.data[0];
+    });
+  }
+  function deleteRow(table,id,label){
+    if(!confirm("Delete "+label+"? This cannot be undone. "+
+      "If records already use it, deactivate it instead.")) return;
+    sb.from(table).delete().eq("id",id).select().then(function(r){
+      if(r.error){
+        dashMsg("cs-msg","Could not delete "+label+". It may already be in use, "+
+          "so deactivate it instead. ("+(r.error.message||"")+")");
+        return;
+      }
+      if(!r.data||!r.data.length){
+        dashMsg("cs-msg","Could not delete "+label+
+          ". Only Admin and Super Admin can delete this.");
+        return;
+      }
+      dashMsg("cs-msg",label+" deleted.",true);
+      loadAll();
+    });
+  }
+  function setCurrentSession(row){
+    return sb.from("academic_sessions").update({is_current:false})
+      .neq("id",row.id).then(function(r){
+        if(r.error) throw r.error;
+        return sb.from("academic_sessions").update({is_current:true})
+          .eq("id",row.id).select();
+      }).then(function(r){
+        if(r.error) throw r.error;
+        settings.current_session=row.name;
+        return sb.from("school_settings")
+          .update({current_session:row.name}).eq("id",1);
+      });
+  }
+
+  document.getElementById("class-form").addEventListener("submit",function(e){
+    e.preventDefault();
+    var level=val("cl-level"), arm=val("cl-arm");
+    var name=val("cl-name")||(level+(arm?" "+arm:""));
+    var capacity=val("cl-capacity");
+    if(capacity&&(!/^\d+$/.test(capacity)||Number(capacity)<1)){
+      dashMsg("cs-msg","Capacity must be a whole number above zero, or leave it blank.");
+      return;
+    }
+    var btn=document.getElementById("cl-save"); btn.disabled=true;
+    saveRow("classes",{
+      name:name, level:level, arm:arm||null,
+      class_teacher_id:val("cl-teacher")||null,
+      capacity:capacity?Number(capacity):null,
+      is_active:val("cl-active")==="true",
+      updated_at:new Date().toISOString()
+    },editingClass).then(function(){
+      btn.disabled=false;
+      dashMsg("cs-msg","Class "+name+" saved.",true);
+      resetClassForm(); loadAll();
+    },function(err){btn.disabled=false; fail("save the class",err);});
+  });
+  document.getElementById("subject-form").addEventListener("submit",function(e){
+    e.preventDefault();
+    var name=val("su-name");
+    if(!name){dashMsg("cs-msg","Enter the subject name.");return;}
+    var applicable=Array.prototype.slice.call(
+      document.querySelectorAll(".cs-class-checks input:checked"))
+      .map(function(c){return c.value;});
+    var btn=document.getElementById("su-save"); btn.disabled=true;
+    saveRow("subjects",{
+      name:name, code:val("su-code")?val("su-code").toUpperCase():null,
+      category:val("su-category"), applicable_classes:applicable,
+      is_active:val("su-active")==="true",
+      updated_at:new Date().toISOString()
+    },editingSubject).then(function(){
+      btn.disabled=false;
+      dashMsg("cs-msg","Subject "+name+" saved. Active subjects now appear in "+
+        "Subject Registration, teacher assignment and Enter Scores.",true);
+      resetSubjectForm(); loadAll();
+    },function(err){btn.disabled=false; fail("save the subject",err);});
+  });
+  document.getElementById("session-form").addEventListener("submit",function(e){
+    e.preventDefault();
+    var name=val("se-name").replace("-", "/");
+    if(!/^\d{4}\/\d{4}$/.test(name)){
+      dashMsg("cs-msg","Enter the session like 2026/2027.");
+      return;
+    }
+    var makeCurrent=val("se-current")==="true";
+    var btn=document.getElementById("se-save"); btn.disabled=true;
+    saveRow("academic_sessions",{
+      name:name, starts_on:val("se-starts")||null, ends_on:val("se-ends")||null,
+      is_current:false, updated_at:new Date().toISOString()
+    },editingSession).then(function(row){
+      return makeCurrent?setCurrentSession(row):row;
+    }).then(function(){
+      btn.disabled=false;
+      dashMsg("cs-msg","Session "+name+" saved."+
+        (makeCurrent?" It is now the current session everywhere.":""),true);
+      resetSessionForm(); loadAll();
+    },function(err){btn.disabled=false; fail("save the session",err);});
+  });
+  document.getElementById("term-form").addEventListener("submit",function(e){
+    e.preventDefault();
+    if(!val("te-session")){
+      dashMsg("cs-msg","Add a session first, then add its terms.");
+      return;
+    }
+    var btn=document.getElementById("te-save"); btn.disabled=true;
+    saveRow("terms",{
+      session_id:val("te-session"), name:val("te-name"),
+      starts_on:val("te-starts")||null, ends_on:val("te-ends")||null,
+      results_published:val("te-published")==="true",
+      results_locked:val("te-locked")==="true",
+      updated_at:new Date().toISOString()
+    },editingTerm).then(function(){
+      btn.disabled=false;
+      dashMsg("cs-msg",val("te-name")+" saved for "+sessionName(val("te-session"))+".",true);
+      resetTermForm(); loadAll();
+    },function(err){btn.disabled=false; fail("save the term",err);});
+  });
+  document.getElementById("cl-cancel").addEventListener("click",resetClassForm);
+  document.getElementById("su-cancel").addEventListener("click",resetSubjectForm);
+  document.getElementById("se-cancel").addEventListener("click",resetSessionForm);
+  document.getElementById("te-cancel").addEventListener("click",resetTermForm);
+  [["class-search","cs-classes",renderClasses],
+   ["subject-search","cs-subjects",renderSubjects],
+   ["session-search","cs-sessions",renderSessions],
+   ["term-search","cs-terms",renderTerms]].forEach(function(x){
+    document.getElementById(x[0]).addEventListener("input",function(){
+      pagerReset(x[1]); x[2]();
+    });
+  });
+  ["classes-list","subjects-list","sessions-list","terms-list"].forEach(function(listId){
+  document.getElementById(listId).addEventListener("click",function(e){
+    var edit=e.target.closest?e.target.closest("[data-cs-edit]"):null;
+    var toggle=e.target.closest?e.target.closest("[data-cs-toggle]"):null;
+    var del=e.target.closest?e.target.closest("[data-cs-delete]"):null;
+    var current=e.target.closest?e.target.closest("[data-cs-current]"):null;
+    if(current){
+      var row=sessions.filter(function(s){
+        return s.id===current.getAttribute("data-cs-current");})[0];
+      if(!row) return;
+      if(!confirm("Make "+row.name+" the current session? "+
+        "Dashboards will default to it.")) return;
+      setCurrentSession(row).then(function(){
+        dashMsg("cs-msg",row.name+" is now the current session.",true);
+        loadAll();
+      },function(err){fail("set the current session",err);});
+      return;
+    }
+    if(toggle){
+      var kind=toggle.getAttribute("data-cs-toggle"), id=toggle.getAttribute("data-id");
+      var list=kind==="class"?classes:subjects;
+      var item=list.filter(function(x){return x.id===id;})[0];
+      if(!item) return;
+      toggle.disabled=true;
+      saveRow(kind==="class"?"classes":"subjects",
+        {is_active:item.is_active===false,updated_at:new Date().toISOString()},id)
+        .then(function(){
+          dashMsg("cs-msg",item.name+(item.is_active===false
+            ?" is active again.":" is now inactive and hidden from new selections."),true);
+          loadAll();
+        },function(err){toggle.disabled=false; fail("update "+item.name,err);});
+      return;
+    }
+    if(del){
+      var dkind=del.getAttribute("data-cs-delete"), did=del.getAttribute("data-id");
+      var dlist={class:classes,subject:subjects,session:sessions,term:terms}[dkind]||[];
+      var ditem=dlist.filter(function(x){return x.id===did;})[0];
+      if(!ditem) return;
+      var label=dkind==="term"
+        ? ditem.name+" ("+sessionName(ditem.session_id)+")"
+        : ditem.name;
+      deleteRow({class:"classes",subject:"subjects",
+        session:"academic_sessions",term:"terms"}[dkind],did,label);
+      return;
+    }
+    if(!edit) return;
+    var ekind=edit.getAttribute("data-cs-edit"), eid=edit.getAttribute("data-id");
+    if(ekind==="class"){
+      var c=classes.filter(function(x){return x.id===eid;})[0]; if(!c) return;
+      editingClass=c.id;
+      document.getElementById("cl-name").value=c.name||"";
+      document.getElementById("cl-level").value=
+        DASH_CLASSES.indexOf(c.level)>=0?c.level:"JSS 1";
+      document.getElementById("cl-arm").value=c.arm||"";
+      document.getElementById("cl-teacher").value=c.class_teacher_id||"";
+      document.getElementById("cl-capacity").value=c.capacity==null?"":c.capacity;
+      document.getElementById("cl-active").value=String(c.is_active!==false);
+      document.getElementById("class-form-title").textContent="Edit Class: "+c.name;
+      document.getElementById("cl-save").textContent="Save Changes";
+      document.getElementById("cl-cancel").style.display="";
+      document.getElementById("class-form").scrollIntoView({behavior:"smooth"});
+    }else if(ekind==="subject"){
+      var s=subjects.filter(function(x){return x.id===eid;})[0]; if(!s) return;
+      editingSubject=s.id;
+      document.getElementById("su-name").value=s.name||"";
+      document.getElementById("su-code").value=s.code||"";
+      document.getElementById("su-category").value=
+        categories.indexOf(s.category)>=0?s.category:"General";
+      document.getElementById("su-active").value=String(s.is_active!==false);
+      Array.prototype.forEach.call(
+        document.querySelectorAll(".cs-class-checks input"),function(box){
+          box.checked=(s.applicable_classes||[]).indexOf(box.value)>=0;
+        });
+      document.getElementById("subject-form-title").textContent="Edit Subject: "+s.name;
+      document.getElementById("su-save").textContent="Save Changes";
+      document.getElementById("su-cancel").style.display="";
+      document.getElementById("subject-form").scrollIntoView({behavior:"smooth"});
+    }else if(ekind==="session"){
+      var se=sessions.filter(function(x){return x.id===eid;})[0]; if(!se) return;
+      editingSession=se.id;
+      document.getElementById("se-name").value=se.name||"";
+      document.getElementById("se-current").value=String(!!se.is_current);
+      document.getElementById("se-starts").value=se.starts_on||"";
+      document.getElementById("se-ends").value=se.ends_on||"";
+      document.getElementById("session-form-title").textContent="Edit Session: "+se.name;
+      document.getElementById("se-save").textContent="Save Changes";
+      document.getElementById("se-cancel").style.display="";
+      document.getElementById("session-form").scrollIntoView({behavior:"smooth"});
+    }else if(ekind==="term"){
+      var t=terms.filter(function(x){return x.id===eid;})[0]; if(!t) return;
+      editingTerm=t.id;
+      document.getElementById("te-session").value=t.session_id||"";
+      document.getElementById("te-name").value=t.name||"First Term";
+      document.getElementById("te-starts").value=t.starts_on||"";
+      document.getElementById("te-ends").value=t.ends_on||"";
+      document.getElementById("te-published").value=String(!!t.results_published);
+      document.getElementById("te-locked").value=String(!!t.results_locked);
+      document.getElementById("term-form-title").textContent=
+        "Edit Term: "+t.name+" ("+sessionName(t.session_id)+")";
+      document.getElementById("te-save").textContent="Save Changes";
+      document.getElementById("te-cancel").style.display="";
+      document.getElementById("term-form").scrollIntoView({behavior:"smooth"});
+    }
+  });
+  });
+  loadAll();
 }
 
 function pageMyClasses(){
@@ -3584,6 +4134,10 @@ function pageEnterScores(){
     var sel=document.getElementById("score-subject");
     if(isAdmin()){
       sel.innerHTML=subjectOptions("");
+      loadSubjectNames().then(function(){
+        var keep=sel.value;
+        sel.innerHTML=subjectOptions(keep);
+      });
       return;
     }
     sb.from("teacher_subjects").select("subject_name,class_name")
@@ -4119,24 +4673,7 @@ function portalPage(section){
   if(section==="scores-submitted"&&(hasRole("teacher")||isAdmin())) return pageScoresSubmitted();
   if(section==="results-admin"&&isAdmin()) return pageResultsAdmin();
   if(section==="results-published"&&isAdmin()) return pageResultsPublished();
-  if(section==="classes"){
-    portalChrome(section,'<h2 class="sans">'+"Classes and Subjects"+'</h2><div id="list">'+emptyBox("Loading...")+"</div>"+
-      '<p class="sans">Full create and edit screens for this module are in the next build phase. Records already in the database are listed here.</p>');
-    var table="classes", classRows=[];
-    pagerReset("classes-list");
-    var renderClassRows=function(){
-      var el=document.getElementById("list"); if(!el) return;
-      if(!classRows.length){el.innerHTML=emptyBox("No records yet.");return;}
-      var cols=Object.keys(classRows[0]).slice(0,6);
-      el.innerHTML='<div class="tablewrap"><table><thead><tr>'+cols.map(function(c){return "<th>"+esc(c)+"</th>";}).join("")+"</tr></thead><tbody>"+
-        pagerSlice("classes-list",classRows).map(function(row){return "<tr>"+cols.map(function(c){return "<td>"+esc(row[c])+"</td>";}).join("")+"</tr>";}).join("")+"</tbody></table></div>"+pagerHtml("classes-list",classRows.length);
-      pagerBind(el,"classes-list",renderClassRows);
-    };
-    sb.from(table).select("*").limit(1000).then(function(r){
-      classRows=(r.error?[]:r.data)||[]; renderClassRows();
-    });
-    return;
-  }
+  if(section==="classes"&&isAdmin()) return pageClassesSubjects();
   if(section==="profile") return pageProfile();
   if(section==="my-review") return pageMyReview();
   if(section==="reviews-admin") return pageReviewsAdmin();

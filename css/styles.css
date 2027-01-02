@@ -1241,3 +1241,15 @@ input[type="checkbox"],input[type="radio"]{width:20px;height:20px;accent-color:#
   .pager-info{flex:1.2 1 0;font-size:.92rem}
   .pager-total{display:block;font-size:.82rem}
 }
+
+/* Classes and Subjects module */
+.cs-summary{grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr));margin-bottom:1rem}
+.cs-summary .card{margin:0}
+.cs-summary h3{margin:.2rem 0;font-size:1.6rem}
+.cs-actions{display:flex;gap:.6rem;flex-wrap:wrap;margin-top:1rem}
+.cs-note{color:var(--muted);font-weight:400}
+.cs-class-checks{margin-top:.4rem}
+@media(max-width:640px){
+  .cs-actions .btn{flex:1 1 100%}
+  .cs-summary{grid-template-columns:1fr 1fr}
+}
