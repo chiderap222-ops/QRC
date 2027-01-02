@@ -4561,7 +4561,7 @@ function pageEnterScores(){
           (st.comment_author_name?" by "+esc(st.comment_author_name):"")+
           (st.comment_updated_at?" &middot; "+
             esc(String(st.comment_updated_at).slice(0,10)):"")+"</div>"
-        : '<div class="teacher-comment-auto">No manual comment saved; the automatic comment will show on the result sheet.</div>');
+        : '<div class="teacher-comment-auto"></div>');
   }
   var commentActiveSuggestion=-1;
   function hideCommentSuggestions(){
