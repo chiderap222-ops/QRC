@@ -32,6 +32,74 @@ function primaryRole(){
   return null;
 }
 
+/* ---------- flexible search matching ----------
+   Every search box on the site matches the same forgiving way, so
+   nobody has to type a value exactly as it is stored: case, spaces
+   and punctuation are ignored ("ss3", "SS 3" and "S.S.3" all find
+   SS 3; "jss1a" finds JSS 1A; "firstterm" finds First Term), number
+   words and ordinals count as digits ("ss three", "1st term",
+   "second term"), and multi-word searches match token by token in
+   any order ("Promise Sunday", "progency gmail"), so partial names
+   and emails still find their record. Use searchMatch(query, fields)
+   in every search filter instead of indexOf on a lowercased string. */
+var SEARCH_NUMBER_WORDS={
+  zero:"0",one:"1",two:"2",three:"3",four:"4",five:"5",six:"6",
+  seven:"7",eight:"8",nine:"9",ten:"10",eleven:"11",twelve:"12",
+  first:"1",second:"2",third:"3",fourth:"4",fifth:"5",sixth:"6",
+  seventh:"7",eighth:"8",ninth:"9",tenth:"10",
+  ii:"2",iii:"3",iv:"4",vi:"6"
+};
+function searchTokens(value){
+  var text=String(value==null?"":value);
+  if(text.normalize) text=text.normalize("NFD").replace(/[\u0300-\u036f]/g,"");
+  text=text.toLowerCase().replace(/&/g," and ");
+  /* Spelled-out school levels and glued class/term words. */
+  text=text.replace(/\bjunior\s+secondary(?:\s+school)?\b/g,"jss")
+           .replace(/\bsenior\s+secondary(?:\s+school)?\b/g,"ss")
+           .replace(/\b(jss|ss)(one|two|three|four|five|six)\b/g,
+             function(m,level,word){return level+SEARCH_NUMBER_WORDS[word];})
+           .replace(/\b(first|second|third|fourth|fifth|sixth|one|two|three)term\b/g,
+             function(m,word){return SEARCH_NUMBER_WORDS[word]+"term";});
+  return text.replace(/[^a-z0-9]+/g," ").split(/\s+/).filter(Boolean)
+    .map(function(token){
+      if(SEARCH_NUMBER_WORDS[token]) return SEARCH_NUMBER_WORDS[token];
+      var ordinal=token.match(/^(\d+)(?:st|nd|rd|th)$/);
+      if(ordinal) token=ordinal[1];
+      if(/^\d+$/.test(token)) token=String(parseInt(token,10));
+      return token;
+    });
+}
+function normalizeSearch(value){return searchTokens(value).join("");}
+function searchTokenMatches(queryToken,hayTokens){
+  return hayTokens.some(function(hayToken){
+    if(hayToken===queryToken) return true;
+    /* Short or purely numeric tokens must match a whole token, so
+       "ss 3" cannot match SS 1 through a 3 hiding in a phone number. */
+    if(queryToken.length<=2||/^\d+$/.test(queryToken)) return false;
+    return hayToken.indexOf(queryToken)>=0;
+  });
+}
+function searchMatch(query,fields){
+  if(!String(query==null?"":query).trim()) return true;
+  var compactQuery=normalizeSearch(query);
+  if(!compactQuery) return true;
+  if(!Array.isArray(fields)) fields=[fields];
+  var fieldTokens=fields.map(function(field){
+    return searchTokens(Array.isArray(field)?field.join(" "):field);
+  });
+  var compactHaystack=fieldTokens.map(function(tokens){
+    return tokens.join("");
+  }).join("");
+  if(compactHaystack.indexOf(compactQuery)>=0) return true;
+  var queryTokens=searchTokens(query);
+  if(queryTokens.length<2) return false;
+  var allTokens=[];
+  fieldTokens.forEach(function(tokens){allTokens=allTokens.concat(tokens);});
+  return queryTokens.every(function(token){
+    return searchTokenMatches(token,allTokens);
+  });
+}
+
 /* ---------- pagination: highest 8 in any listing ----------
    Every listing page (students, teachers, users, subjects,
    activities, payments, announcements, events and the rest) shows
@@ -744,7 +812,7 @@ function submitAdmission(e){
   });
   }
 }
-function val(id){return document.getElementById(id).value.trim();}
+function val(id){var el=document.getElementById(id);return el?el.value.trim():"";}
 function pageNews(){
   chrome("news",'<section class="block"><h2>News and Announcements</h2><div id="news-list">'+emptyBox("No announcements published yet.")+'</div></section>');
   loadPublicLists();
@@ -1666,11 +1734,11 @@ function pageAdminStudents(){
 
   function statusOf(r){return r.admission_number?"assigned":(r.admission_number_status||"pending");}
   function renderRegistrations(){
-    var q=(document.getElementById("students-search").value||"").trim().toLowerCase();
+    var q=document.getElementById("students-search").value||"";
     var rows=registrations.filter(function(r){
-      if(!q) return true;
-      return [r.full_name,r.current_class,r.admission_number,r.guardian_name,r.guardian_phone,statusOf(r)]
-        .join(" ").toLowerCase().indexOf(q)>=0;
+      return searchMatch(q,[r.full_name,r.current_class,r.admission_number,
+        r.guardian_name,r.guardian_phone,r.guardian_email,r.track,
+        r.academic_session,r.current_term,statusOf(r)]);
     });
     if(!registrations.length){box.innerHTML=emptyBox("No student registrations yet.");return;}
     if(!rows.length){box.innerHTML=emptyBox("No registrations match that search.");return;}
@@ -2376,7 +2444,10 @@ function pagePaymentsAdmin(){
     '<label>Session<select id="fi-session">'+sessionOptions(admissionSessions()[0])+'</select></label>'+
     '<label>Term<select id="fi-term">'+termOptions("First Term")+'</select></label>'+
     '</div><p><button class="btn">Add Fee</button></p></form><div id="fee-items-list"></div></div>'+
-    '<h3 class="sans">Submitted Payments</h3><div id="payments-list">'+emptyBox("Loading...")+"</div>");
+    '<h3 class="sans">Submitted Payments</h3>'+
+    '<label for="payments-search">Search payments</label>'+
+    '<input id="payments-search" type="search" placeholder="Category, reference, session, term or status" autocomplete="off">'+
+    '<div id="payments-list" style="margin-top:1rem">'+emptyBox("Loading...")+"</div>");
   var feeItemRows=[], paymentRows=[];
   pagerReset("admin-fee-items"); pagerReset("admin-payments");
   function renderFeeItems(){
@@ -2401,8 +2472,13 @@ function pagePaymentsAdmin(){
   function renderPayments(){
       var el=document.getElementById("payments-list"); if(!el) return;
       if(!paymentRows.length){el.innerHTML=emptyBox("No payments submitted yet.");return;}
+      var shown=paymentRows.filter(function(p){
+        return searchMatch(val("payments-search"),[p.category,p.note,p.amount,
+          p.session_name,p.term_name,p.method,p.reference,p.status,
+          p.paid_on,(p.created_at||"").slice(0,10)]);});
+      if(!shown.length){el.innerHTML=emptyBox("No payments match that search.");return;}
       el.innerHTML='<div class="tablewrap"><table><thead><tr><th>Date</th><th>Category</th><th>Amount</th><th>Session / Term</th><th>Method</th><th>Reference</th><th>Status</th><th>Receipt</th><th>Review</th></tr></thead><tbody>'+
-        pagerSlice("admin-payments",paymentRows).map(function(p){
+        pagerSlice("admin-payments",shown).map(function(p){
           return "<tr><td>"+esc(p.paid_on||(p.created_at||"").slice(0,10))+"</td><td>"+esc(p.category)+
           (p.note?"<br><small>"+esc(p.note)+"</small>":"")+"</td><td>"+money(p.amount)+"</td><td>"+
           esc(p.session_name+" / "+p.term_name)+"</td><td>"+esc(p.method)+"</td><td>"+esc(p.reference||"")+
@@ -2412,7 +2488,7 @@ function pagePaymentsAdmin(){
             ? '<button type="button" class="btn small" data-approve="'+esc(p.id)+'">Approve</button> '+
               '<button type="button" class="btn small alt" data-reject="'+esc(p.id)+'">Reject</button>'
             : "")+"</td></tr>";
-        }).join("")+"</tbody></table></div>"+pagerHtml("admin-payments",paymentRows.length);
+        }).join("")+"</tbody></table></div>"+pagerHtml("admin-payments",shown.length);
       pagerBind(el,"admin-payments",renderPayments);
       Array.prototype.forEach.call(el.querySelectorAll("[data-receipt]"),function(b){
         b.addEventListener("click",function(){openPrivateFile(b.getAttribute("data-receipt"));});
@@ -2442,6 +2518,9 @@ function pagePaymentsAdmin(){
       paymentRows=r.data||[]; renderPayments();
     });
   }
+  document.getElementById("payments-search").addEventListener("input",function(){
+    pagerReset("admin-payments"); renderPayments();
+  });
   document.getElementById("fee-item-form").addEventListener("submit",function(e){
     e.preventDefault();
     sb.from("fee_items").insert({
@@ -2477,16 +2556,22 @@ function pageResources(){
       : "")+
     '<div class="dash-filters"><label>Subject<select id="lr-f-subject"><option value="">All subjects</option>'+
     subjectNames().map(function(s){return "<option>"+esc(s)+"</option>";}).join("")+'</select></label>'+
-    '<label>Type<select id="lr-f-type"><option value="">All types</option><option>Notes</option><option>Past Questions</option><option>Video</option><option>Audio</option><option>Document</option><option>Link</option><option>Other</option></select></label></div>'+
+    '<label>Type<select id="lr-f-type"><option value="">All types</option><option>Notes</option><option>Past Questions</option><option>Video</option><option>Audio</option><option>Document</option><option>Link</option><option>Other</option></select></label>'+
+    '<label>Search resources<input id="lr-search" type="search" placeholder="Title, subject or class" autocomplete="off"></label></div>'+
     '<div id="resources-list">'+emptyBox("Loading...")+"</div>");
   var rows=[];
   pagerReset("resources");
   function renderList(){
     var box=document.getElementById("resources-list"); if(!box) return;
-    var subj=val("lr-f-subject"), type=val("lr-f-type");
+    var subj=val("lr-f-subject"), type=val("lr-f-type"), q=val("lr-search");
     var shown=rows.filter(function(r){
-      return (!subj||r.subject_name===subj)&&(!type||r.resource_type===type);});
-    if(!shown.length){box.innerHTML=emptyBox("No learning resources here yet.");return;}
+      return (!subj||searchMatch(subj,[r.subject_name]))&&
+        (!type||searchMatch(type,[r.resource_type]))&&
+        searchMatch(q,[r.title,r.description,r.subject_name,r.resource_type,
+          r.class_name||"All classes"]);});
+    if(!shown.length){box.innerHTML=emptyBox(rows.length
+      ? "No learning resources match that search."
+      : "No learning resources here yet.");return;}
     box.innerHTML='<div class="grid">'+pagerSlice("resources",shown).map(function(r){
       return '<article class="card"><span class="tag rose">'+esc(r.resource_type)+'</span> '+
       (r.subject_name?'<span class="tag">'+esc(r.subject_name)+"</span>":"")+
@@ -2514,6 +2599,7 @@ function pageResources(){
   }
   document.getElementById("lr-f-subject").addEventListener("change",function(){pagerReset("resources");renderList();});
   document.getElementById("lr-f-type").addEventListener("change",function(){pagerReset("resources");renderList();});
+  document.getElementById("lr-search").addEventListener("input",function(){pagerReset("resources");renderList();});
   if(canUpload){
     document.getElementById("resource-form").addEventListener("submit",function(e){
       e.preventDefault();
@@ -2878,10 +2964,9 @@ function pageSubjectRegistration(){
             (st.admission_number?" ("+esc(st.admission_number)+")":"")+"</option>";
         }
         function renderStudentOptions(){
-          var q=(document.getElementById("subj-student-search").value||"").trim().toLowerCase();
+          var q=document.getElementById("subj-student-search").value||"";
           var matched=students.filter(function(st){
-            return !q||[st.full_name,st.current_class,st.admission_number].join(" ")
-              .toLowerCase().indexOf(q)>=0;});
+            return searchMatch(q,[st.full_name,st.current_class,st.admission_number]);});
           var shown=matched.slice(0,PAGE_SIZE);
           var selected=students.filter(function(x){return x.user_id===targetId;})[0];
           if(selected&&shown.indexOf(selected)<0) shown=[selected].concat(shown.slice(0,PAGE_SIZE-1));
@@ -3063,9 +3148,9 @@ function pageAdminTeachers(){
     return (t.full_name?t.full_name+" — ":"")+t.email;
   }
   function renderTeacherOptions(){
-    var q=(document.getElementById("teacher-search").value||"").trim().toLowerCase();
+    var q=document.getElementById("teacher-search").value||"";
     var matched=teachers.filter(function(t){
-      return !q||teacherLabel(t).toLowerCase().indexOf(q)>=0;});
+      return searchMatch(q,[t.full_name,t.email]);});
     var shown=matched.slice(0,PAGE_SIZE);
     var selected=teachers.filter(function(t){return t.user_id===selectedTeacherId;})[0];
     if(selected&&shown.indexOf(selected)<0)
@@ -3088,9 +3173,8 @@ function pageAdminTeachers(){
     if(!assignmentQuery) return assignments;
     return assignments.filter(function(a){
       var t=byId[a.teacher_user_id];
-      var hay=[t?t.full_name:"",t?t.email:"",a.subject_name,a.class_name||"All classes"]
-        .join(" ").toLowerCase();
-      return hay.indexOf(assignmentQuery)>=0;
+      return searchMatch(assignmentQuery,[t?t.full_name:"",t?t.email:"",
+        a.subject_name,a.class_name||"All classes"]);
     });
   }
   function renderAssignments(){
@@ -3138,7 +3222,7 @@ function pageAdminTeachers(){
   }
   document.getElementById("teacher-search").addEventListener("input",renderTeacherOptions);
   function applyAssignmentSearch(){
-    assignmentQuery=(document.getElementById("assignment-search").value||"").trim().toLowerCase();
+    assignmentQuery=document.getElementById("assignment-search").value||"";
     pagerReset("teacher-assignments");
     renderAssignments();
   }
@@ -3392,10 +3476,10 @@ function pageClassesSubjects(){
   }
   function renderClasses(){
     var el=document.getElementById("classes-list"); if(!el) return;
-    var q=val("class-search").toLowerCase();
+    var q=val("class-search");
     var shown=classes.filter(function(c){
-      return !q||[c.name,c.level,c.arm,teacherName(c.class_teacher_id)]
-        .join(" ").toLowerCase().indexOf(q)>=0;});
+      return searchMatch(q,[c.name,c.level,c.arm,teacherName(c.class_teacher_id),
+        c.is_active===false?"Inactive":"Active"]);});
     if(!shown.length){
       el.innerHTML=emptyBox(classes.length
         ? "No class matches that search."
@@ -3415,10 +3499,11 @@ function pageClassesSubjects(){
   }
   function renderSubjects(){
     var el=document.getElementById("subjects-list"); if(!el) return;
-    var q=val("subject-search").toLowerCase();
+    var q=val("subject-search");
     var shown=subjects.filter(function(s){
-      return !q||[s.name,s.code,s.category,(s.applicable_classes||[]).join(" ")]
-        .join(" ").toLowerCase().indexOf(q)>=0;});
+      return searchMatch(q,[s.name,s.code,s.category,
+        (s.applicable_classes||[]).join(" "),
+        s.is_active===false?"Inactive":"Active"]);});
     if(!shown.length){
       el.innerHTML=emptyBox(subjects.length
         ? "No subject matches that search."
@@ -3439,9 +3524,10 @@ function pageClassesSubjects(){
   }
   function renderSessions(){
     var el=document.getElementById("sessions-list"); if(!el) return;
-    var q=val("session-search").toLowerCase();
+    var q=val("session-search");
     var shown=sessions.filter(function(s){
-      return !q||String(s.name||"").toLowerCase().indexOf(q)>=0;});
+      return searchMatch(q,[s.name,s.starts_on,s.ends_on,
+        s.is_current?"Current":""]);});
     var sel=document.getElementById("te-session");
     if(sel){
       var keep=sel.value;
@@ -3475,9 +3561,9 @@ function pageClassesSubjects(){
   }
   function renderTerms(){
     var el=document.getElementById("terms-list"); if(!el) return;
-    var q=val("term-search").toLowerCase();
+    var q=val("term-search");
     var shown=terms.filter(function(t){
-      return !q||[sessionName(t.session_id),t.name].join(" ").toLowerCase().indexOf(q)>=0;});
+      return searchMatch(q,[sessionName(t.session_id),t.name]);});
     if(!shown.length){
       el.innerHTML=emptyBox(terms.length
         ? "No term matches that search."
@@ -4273,6 +4359,8 @@ function pageResultsAdmin(){
     '<section class="completeness" aria-labelledby="completeness-title">'+
     '<div class="completeness-head"><div><h3 id="completeness-title">Score Submission Status</h3></div>'+
     '<button type="button" class="btn alt small" id="completeness-refresh">Refresh status</button></div>'+
+    '<label for="completeness-search">Search submission status</label>'+
+    '<input id="completeness-search" type="search" placeholder="Subject, class, teacher or missing student" autocomplete="off">'+
     '<div id="pub-completeness">'+emptyBox("Loading score submission status...")+"</div></section>"+
     '<div id="pub-counts">'+emptyBox("Loading score counts...")+"</div>"+
     '<p><button type="button" class="btn" id="pub-btn">Publish Submitted Results</button></p></div>');
@@ -4334,15 +4422,25 @@ function pageResultsAdmin(){
         incompleteRows+" subject/class assignment(s) still need attention, with "+
         incomplete+" student score(s) draft or missing. Publishing is still allowed, but those students will not have complete results.</div>";
     }
+    var searchQ=val("completeness-search");
+    var shownRows=rows.filter(function(row){
+      var missingNames=(row.incomplete_students||[]).map(function(st){
+        return [st.student_name,st.admission_number,st.class_name,st.status].join(" ");
+      }).join(" ");
+      return searchMatch(searchQ,[row.subject_name,row.class_name||"All classes",
+        row.teacher_name,row.teacher_email,row.status,missingNames]);
+    });
     var table="";
-    if(rows.length){
+    if(rows.length&&!shownRows.length){
+      table=emptyBox("No subject, class, teacher or missing student matches that search.");
+    }else if(rows.length){
       table='<div class="tablewrap completeness-tablewrap"><table class="completeness-table"><thead><tr>'+
         '<th>Subject</th><th>Class</th><th>Teacher</th><th>Expected</th><th>Draft</th>'+
         '<th>Submitted</th><th>Published</th><th>Missing</th><th>Complete</th><th>Status</th>'+
         '<th>Missing / draft students</th></tr></thead><tbody>'+
-        pagerSlice("completeness",rows).map(function(row,rowIdx){
+        pagerSlice("completeness",shownRows).map(function(row,rowIdx){
           var students=row.incomplete_students||[];
-          var missKey="completeness-missing-"+(pagerPage("completeness",rows.length)-1)*PAGE_SIZE+"-"+rowIdx;
+          var missKey="completeness-missing-"+(pagerPage("completeness",shownRows.length)-1)*PAGE_SIZE+"-"+rowIdx;
           var details=students.length
             ? '<details class="completeness-details"><summary>View '+students.length+
               ' student(s)</summary><ul>'+
@@ -4365,7 +4463,7 @@ function pageResultsAdmin(){
               progressBar(row.complete_percent,row.subject_name+" complete")+'</td>'+
             '<td>'+statusTag(row.status||"Incomplete")+'</td>'+
             '<td>'+details+'</td></tr>';
-        }).join("")+"</tbody></table></div>"+pagerHtml("completeness",rows.length);
+        }).join("")+"</tbody></table></div>"+pagerHtml("completeness",shownRows.length);
     }
     box.innerHTML=banner+
       '<div class="completeness-summary">'+cards.map(function(i){
@@ -4458,6 +4556,10 @@ function pageResultsAdmin(){
     document.getElementById(id).addEventListener("change",refreshAll);
   });
   document.getElementById("completeness-refresh").addEventListener("click",refreshAll);
+  document.getElementById("completeness-search").addEventListener("input",function(){
+    pagerReset("completeness");
+    if(completeness) renderCompleteness(completeness);
+  });
 
   function publishWarning(sel,data){
     if(!data){
@@ -4659,8 +4761,11 @@ function portalPage(section){
   if(section==="announcements"){
     portalChrome(section,'<h2 class="sans">Announcements</h2>'+
       (isAdmin()?'<div class="card"><h3 id="ann-form-title">New Announcement</h3><div id="ann-msg"></div><form id="ann-form"><input type="hidden" id="ann-id"><label>Title</label><input id="ann-title" required maxlength="160"><label>Message</label><textarea id="ann-body" rows="4" required maxlength="4000"></textarea><label>Audience</label><select id="ann-aud"><option value="all">Everyone</option><option value="students">Students</option><option value="parents">Parents</option><option value="teachers">Teachers</option></select><label>Status</label><select id="ann-status"><option value="published">Published</option><option value="draft">Draft</option><option value="archived">Archived</option></select><p style="display:flex;gap:.6rem;flex-wrap:wrap"><button class="btn" id="ann-submit">Publish</button><button class="btn alt" type="button" id="ann-cancel" style="display:none">Cancel edit</button></p></form></div>':"")+
+      '<label for="ann-search" style="margin-top:1rem">Search announcements</label>'+
+      '<input id="ann-search" type="search" placeholder="Title, message, audience or status" autocomplete="off">'+
       '<div id="ann-list" style="margin-top:1rem">'+emptyBox("Loading...")+"</div>");
     loadAnnouncements("ann-list",isAdmin());
+
     if(isAdmin()){
       var resetAnn=function(){document.getElementById("ann-form").reset();document.getElementById("ann-id").value="";document.getElementById("ann-form-title").textContent="New Announcement";document.getElementById("ann-submit").textContent="Publish";document.getElementById("ann-cancel").style.display="none";};
       document.getElementById("ann-cancel").addEventListener("click",resetAnn);
@@ -4680,13 +4785,22 @@ function portalPage(section){
   }
   if(section==="events-admin") return pageEventsAdmin();
   if(section==="admissions-admin"){
-    portalChrome(section,'<h2 class="sans">Admission Enquiries</h2><div id="apps">'+emptyBox("Loading...")+"</div>");
+    portalChrome(section,'<h2 class="sans">Admission Enquiries</h2>'+
+      '<label for="apps-search">Search admissions</label>'+
+      '<input id="apps-search" type="search" placeholder="Student, guardian, class, phone or reference" autocomplete="off">'+
+      '<div id="apps" style="margin-top:1rem">'+emptyBox("Loading...")+"</div>");
     var appRows=[]; pagerReset("admissions-admin");
     var renderApps=function(){
       var el=document.getElementById("apps"); if(!el) return;
       if(!appRows.length){el.innerHTML=emptyBox("No admission enquiries yet.");return;}
+      var shown=appRows.filter(function(a){
+        return searchMatch(val("apps-search"),[a.application_reference,
+          a.guardian_name,a.phone,a.email,a.child_name,
+          a.preferred_class||a.class_applying,a.science_or_arts,
+          a.academic_session,a.term,a.status,(a.created_at||"").slice(0,10)]);});
+      if(!shown.length){el.innerHTML=emptyBox("No admission enquiries match that search.");return;}
       el.innerHTML='<div class="tablewrap"><table><thead><tr><th>Date</th><th>Reference</th><th>Guardian</th><th>Phone</th><th>Student</th><th>Class</th><th>Science or Arts</th><th>Session / Term</th><th>Passport</th><th>Status</th></tr></thead><tbody>'+
-        pagerSlice("admissions-admin",appRows).map(function(a){return "<tr><td>"+esc((a.created_at||"").slice(0,10))+"</td><td>"+esc(a.application_reference||"")+"</td><td>"+esc(a.guardian_name)+"</td><td>"+esc(a.phone)+"</td><td>"+esc(a.child_name)+"</td><td>"+esc(a.preferred_class||a.class_applying)+"</td><td>"+esc(a.science_or_arts||"")+"</td><td>"+esc([a.academic_session,a.term].filter(Boolean).join(" / "))+"</td><td>"+(a.passport_path?'<button type="button" class="btn small alt adm-passport-view" data-path="'+esc(a.passport_path)+'">View</button>':"")+"</td><td>"+esc(a.status)+"</td></tr>";}).join("")+"</tbody></table></div>"+pagerHtml("admissions-admin",appRows.length);
+        pagerSlice("admissions-admin",shown).map(function(a){return "<tr><td>"+esc((a.created_at||"").slice(0,10))+"</td><td>"+esc(a.application_reference||"")+"</td><td>"+esc(a.guardian_name)+"</td><td>"+esc(a.phone)+"</td><td>"+esc(a.child_name)+"</td><td>"+esc(a.preferred_class||a.class_applying)+"</td><td>"+esc(a.science_or_arts||"")+"</td><td>"+esc([a.academic_session,a.term].filter(Boolean).join(" / "))+"</td><td>"+(a.passport_path?'<button type="button" class="btn small alt adm-passport-view" data-path="'+esc(a.passport_path)+'">View</button>':"")+"</td><td>"+esc(a.status)+"</td></tr>";}).join("")+"</tbody></table></div>"+pagerHtml("admissions-admin",shown.length);
       pagerBind(el,"admissions-admin",renderApps);
       el.querySelectorAll(".adm-passport-view").forEach(function(btn){
         btn.addEventListener("click",function(){
@@ -4697,6 +4811,9 @@ function portalPage(section){
         });
       });
     };
+    document.getElementById("apps-search").addEventListener("input",function(){
+      pagerReset("admissions-admin"); renderApps();
+    });
     sb.from("admission_applications").select("*").order("created_at",{ascending:false}).limit(1000).then(function(r){
       appRows=r.data||[]; renderApps();
     });
@@ -4725,17 +4842,27 @@ function portalPage(section){
   if(section==="subjects-registered") return pageSubjectsRegistered();
   if(section==="settings"&&isAdmin()) return pageSchoolSettings();
   if(section==="audit"&&isSuper()){
-    portalChrome(section,'<h2 class="sans">Audit Logs</h2><div id="audit-list">'+emptyBox("Loading...")+"</div>");
+    portalChrome(section,'<h2 class="sans">Audit Logs</h2>'+
+      '<label for="audit-search">Search audit logs</label>'+
+      '<input id="audit-search" type="search" placeholder="Action, entity or reference" autocomplete="off">'+
+      '<div id="audit-list" style="margin-top:1rem">'+emptyBox("Loading...")+"</div>");
     var auditRows=[]; pagerReset("audit-logs");
     var renderAudit=function(){
       var el=document.getElementById("audit-list"); if(!el) return;
       if(!auditRows.length){el.innerHTML=emptyBox("No audit activity yet.");return;}
+      var shown=auditRows.filter(function(a){
+        return searchMatch(val("audit-search"),[a.action,a.entity,a.entity_id,
+          (a.created_at||"").slice(0,10)]);});
+      if(!shown.length){el.innerHTML=emptyBox("No audit activity matches that search.");return;}
       el.innerHTML='<div class="tablewrap"><table><thead><tr><th>Date</th><th>Action</th><th>Entity</th><th>Reference</th></tr></thead><tbody>'+
-        pagerSlice("audit-logs",auditRows).map(function(a){
+        pagerSlice("audit-logs",shown).map(function(a){
           return "<tr><td>"+esc((a.created_at||"").replace("T"," ").slice(0,16))+"</td><td>"+esc(a.action)+"</td><td>"+esc(a.entity||"")+"</td><td>"+esc(a.entity_id||"")+"</td></tr>";
-        }).join("")+"</tbody></table></div>"+pagerHtml("audit-logs",auditRows.length);
+        }).join("")+"</tbody></table></div>"+pagerHtml("audit-logs",shown.length);
       pagerBind(el,"audit-logs",renderAudit);
     };
+    document.getElementById("audit-search").addEventListener("input",function(){
+      pagerReset("audit-logs"); renderAudit();
+    });
     sb.from("audit_logs").select("id,action,entity,entity_id,created_at")
       .order("created_at",{ascending:false}).limit(1000).then(function(r){
         var el=document.getElementById("audit-list"); if(!el) return;
@@ -4872,10 +4999,14 @@ function loadAnnouncements(id,adminMode){
   function renderAnnouncements(){
     var el=document.getElementById(id); if(!el) return;
     if(!rows.length){el.innerHTML=emptyBox("No announcements yet.");return;}
-    el.innerHTML=pagerSlice(key,rows).map(function(a){
+    var shown=rows.filter(function(a){
+      return searchMatch(val("ann-search"),[a.title,a.body,a.audience,a.status,
+        (a.created_at||"").slice(0,10)]);});
+    if(!shown.length){el.innerHTML=emptyBox("No announcements match that search.");return;}
+    el.innerHTML=pagerSlice(key,shown).map(function(a){
       return '<article class="card" style="margin-bottom:.8rem"><span class="tag rose">'+esc(a.audience)+'</span>'+(adminMode?' <span class="tag">'+esc(a.status)+'</span>':"")+'<h3>'+esc(a.title)+'</h3><p>'+esc(a.body)+'</p><small>'+esc((a.created_at||"").slice(0,10))+"</small>"+
       (adminMode?'<p style="display:flex;gap:.6rem;flex-wrap:wrap;margin-bottom:0"><button class="btn small" data-ann-edit="'+esc(a.id)+'">Edit</button><button class="btn small alt" data-ann-del="'+esc(a.id)+'">Delete</button></p>':"")+"</article>";
-    }).join("")+pagerHtml(key,rows.length);
+    }).join("")+pagerHtml(key,shown.length);
     pagerBind(el,key,renderAnnouncements);
     if(adminMode){
       var byId={}; rows.forEach(function(a){byId[a.id]=a;});
@@ -4906,6 +5037,13 @@ function loadAnnouncements(id,adminMode){
       });
     }
   }
+  var annSearch=document.getElementById("ann-search");
+  if(annSearch&&!annSearch.dataset.bound){
+    annSearch.dataset.bound="1";
+    annSearch.addEventListener("input",function(){
+      pagerReset(key); renderAnnouncements();
+    });
+  }
   var q=sb.from("announcements").select("id,title,body,audience,status,created_at").order("created_at",{ascending:false}).limit(1000);
   if(!adminMode) q=q.eq("status","published");
   q.then(function(r){
@@ -4930,6 +5068,8 @@ function pageEventsAdmin(){
     '<label>Venue</label><input id="ev-venue" maxlength="160" placeholder="e.g. School hall">'+
     '<label style="display:flex;gap:.5rem;align-items:center"><input id="ev-public" type="checkbox" checked style="width:auto"> Show on public website</label>'+
     '<p style="display:flex;gap:.6rem;flex-wrap:wrap"><button class="btn" id="ev-submit">Add Event</button><button class="btn alt" type="button" id="ev-cancel" style="display:none">Cancel edit</button></p></form></div>'+
+    '<label for="ev-search" style="margin-top:1rem">Search events</label>'+
+    '<input id="ev-search" type="search" placeholder="Title, venue or description" autocomplete="off">'+
     '<div id="ev-list" style="margin-top:1rem">'+emptyBox("Loading...")+"</div>");
   function resetEv(){document.getElementById("ev-form").reset();document.getElementById("ev-id").value="";document.getElementById("ev-public").checked=true;document.getElementById("ev-form-title").textContent="New Event";document.getElementById("ev-submit").textContent="Add Event";document.getElementById("ev-cancel").style.display="none";}
   var eventRows=[];
@@ -4937,11 +5077,15 @@ function pageEventsAdmin(){
   function renderEvents(){
       var el=document.getElementById("ev-list"); if(!el) return;
       if(!eventRows.length){el.innerHTML=emptyBox("No events yet.");return;}
-      el.innerHTML=pagerSlice("events-admin",eventRows).map(function(ev){
+      var shown=eventRows.filter(function(ev){
+        return searchMatch(val("ev-search"),[ev.title,ev.description,ev.venue,
+          ev.is_public?"Public":"Hidden",(ev.starts_at||"").slice(0,10)]);});
+      if(!shown.length){el.innerHTML=emptyBox("No events match that search.");return;}
+      el.innerHTML=pagerSlice("events-admin",shown).map(function(ev){
         var when=ev.starts_at?new Date(ev.starts_at).toLocaleString("en-NG",{dateStyle:"medium",timeStyle:"short"}):"";
         return '<article class="card" style="margin-bottom:.8rem"><span class="tag">'+esc(when)+'</span>'+(ev.is_public?' <span class="tag rose">Public</span>':' <span class="tag">Hidden</span>')+'<h3>'+esc(ev.title)+'</h3><p>'+esc(ev.description||"")+'</p><small>'+esc(ev.venue||"")+'</small>'+
         '<p style="display:flex;gap:.6rem;flex-wrap:wrap;margin-bottom:0"><button class="btn small" data-ev-edit="'+esc(ev.id)+'">Edit</button><button class="btn small alt" data-ev-del="'+esc(ev.id)+'">Delete</button></p></article>';
-      }).join("")+pagerHtml("events-admin",eventRows.length);
+      }).join("")+pagerHtml("events-admin",shown.length);
       pagerBind(el,"events-admin",renderEvents);
       var byId={}; eventRows.forEach(function(ev){byId[ev.id]=ev;});
       Array.prototype.forEach.call(el.querySelectorAll("[data-ev-edit]"),function(b){
@@ -4978,6 +5122,9 @@ function pageEventsAdmin(){
       eventRows=r.data||[]; renderEvents();
     });
   }
+  document.getElementById("ev-search").addEventListener("input",function(){
+    pagerReset("events-admin"); renderEvents();
+  });
   document.getElementById("ev-cancel").addEventListener("click",resetEv);
   document.getElementById("ev-form").addEventListener("submit",function(e){
     e.preventDefault();
@@ -5048,11 +5195,11 @@ function pageAdmins(){
   }
   function renderUserOptions(){
     var sel=document.getElementById("grant-email"); if(!sel)return;
-    var q=(document.getElementById("grant-search").value||"").trim().toLowerCase();
+    var q=document.getElementById("grant-search").value||"";
     var list=allUsers.filter(function(u){
       var roles=u.roles||[];
       if(roles.indexOf("admin")>=0||roles.indexOf("super_admin")>=0) return false;
-      return !q||(u.email+" "+(u.full_name||"")).toLowerCase().indexOf(q)>=0;
+      return searchMatch(q,[u.email,u.full_name,(roles||[]).join(" ")]);
     });
     var shown=list.slice(0,PAGE_SIZE);
     var selected=list.filter(function(u){return u.email===selectedGrantEmail;})[0];
@@ -5195,6 +5342,8 @@ function pageCodes(){
     return '<button type="button" class="btn small alt" data-code-count="'+n+'">'+n+'</button>';}).join("")+
   '</div>'+
   '<p><button class="btn" type="submit" id="c-btn">Generate Codes</button></p></form><div id="code-out"></div></div>'+
+  '<label for="code-search">Search codes</label>'+
+  '<input id="code-search" type="search" placeholder="Session, term, status or admission number" autocomplete="off">'+
   '<h3 class="sans">Generated Batches</h3><div id="code-batches">'+emptyBox("Loading...")+"</div>"+
   '<h3 class="sans">Recent Codes (metadata only)</h3><div id="code-list">'+emptyBox("Loading...")+"</div>");
   /* Default session/term from School Settings when available. */
@@ -5261,9 +5410,13 @@ function pageCodes(){
   function renderBatches(){
       var el=document.getElementById("code-batches"); if(!el) return;
       if(!batchRows.length){el.innerHTML=emptyBox("No code batches generated yet.");return;}
+      var shown=batchRows.filter(function(b){
+        return searchMatch(val("code-search"),[b.session_name,b.term_name,
+          (b.created_at||"").slice(0,10),b.total,b.unused,b.redeemed,b.revoked]);});
+      if(!shown.length){el.innerHTML=emptyBox("No code batches match that search.");return;}
       el.innerHTML='<div class="tablewrap"><table><thead><tr><th>Generated</th><th>Session</th><th>Term</th><th>Total</th><th>Unused</th><th>Used</th><th>Revoked</th><th></th></tr></thead><tbody>'+
-      pagerSlice("code-batches",batchRows).map(function(b){return "<tr><td>"+esc((b.created_at||"").slice(0,10))+"</td><td>"+esc(b.session_name)+"</td><td>"+esc(b.term_name)+"</td><td>"+b.total+"</td><td>"+b.unused+"</td><td>"+b.redeemed+"</td><td>"+b.revoked+"</td><td>"+
-        (Number(b.unused)>0?'<button class="btn small alt" data-revoke-batch="'+esc(b.batch_id)+'">Revoke Unused</button>':"")+"</td></tr>";}).join("")+"</tbody></table></div>"+pagerHtml("code-batches",batchRows.length);
+      pagerSlice("code-batches",shown).map(function(b){return "<tr><td>"+esc((b.created_at||"").slice(0,10))+"</td><td>"+esc(b.session_name)+"</td><td>"+esc(b.term_name)+"</td><td>"+b.total+"</td><td>"+b.unused+"</td><td>"+b.redeemed+"</td><td>"+b.revoked+"</td><td>"+
+        (Number(b.unused)>0?'<button class="btn small alt" data-revoke-batch="'+esc(b.batch_id)+'">Revoke Unused</button>':"")+"</td></tr>";}).join("")+"</tbody></table></div>"+pagerHtml("code-batches",shown.length);
       pagerBind(el,"code-batches",renderBatches);
       Array.prototype.forEach.call(el.querySelectorAll("[data-revoke-batch]"),function(btn){
         btn.addEventListener("click",function(){
@@ -5286,9 +5439,13 @@ function pageCodes(){
     rows=codeRows;
     var el=document.getElementById("code-list"); if(!el) return;
     if(!rows||!rows.length){el.innerHTML=emptyBox("No codes generated yet.");return;}
+    var shown=rows.filter(function(c){
+      return searchMatch(val("code-search"),[c.admission_number||"Any student",
+        c.session_name,c.term_name,c.status,(c.created_at||"").slice(0,10)]);});
+    if(!shown.length){el.innerHTML=emptyBox("No codes match that search.");return;}
     el.innerHTML='<div class="tablewrap"><table><thead><tr><th>Admission No</th><th>Session</th><th>Term</th><th>Uses</th><th>Status</th><th>Generated</th><th></th></tr></thead><tbody>'+
-    pagerSlice("code-list",rows).map(function(c){return "<tr><td>"+esc(c.admission_number||"Any student")+"</td><td>"+esc(c.session_name)+"</td><td>"+esc(c.term_name)+"</td><td>"+c.used_count+"/"+c.max_uses+"</td><td>"+esc(c.status)+"</td><td>"+esc((c.created_at||"").slice(0,10))+"</td><td>"+
-      (c.status==="unused"?'<button class="btn small alt" data-revoke-code="'+c.id+'">Revoke</button>':"")+"</td></tr>";}).join("")+"</tbody></table></div>"+pagerHtml("code-list",rows.length);
+    pagerSlice("code-list",shown).map(function(c){return "<tr><td>"+esc(c.admission_number||"Any student")+"</td><td>"+esc(c.session_name)+"</td><td>"+esc(c.term_name)+"</td><td>"+c.used_count+"/"+c.max_uses+"</td><td>"+esc(c.status)+"</td><td>"+esc((c.created_at||"").slice(0,10))+"</td><td>"+
+      (c.status==="unused"?'<button class="btn small alt" data-revoke-code="'+c.id+'">Revoke</button>':"")+"</td></tr>";}).join("")+"</tbody></table></div>"+pagerHtml("code-list",shown.length);
     pagerBind(el,"code-list",function(){renderList();});
     Array.prototype.forEach.call(el.querySelectorAll("[data-revoke-code]"),function(b){
       b.addEventListener("click",function(){
@@ -5312,6 +5469,10 @@ function pageCodes(){
     });
   }
   function refresh(){refreshBatches();refreshList();}
+  document.getElementById("code-search").addEventListener("input",function(){
+    pagerReset("code-batches"); pagerReset("code-list");
+    renderBatches(); renderList();
+  });
   refresh();
   document.getElementById("code-form").addEventListener("submit",function(e){
     e.preventDefault();
