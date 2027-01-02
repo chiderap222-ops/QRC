@@ -1654,8 +1654,6 @@ function pageAdminStudents(){
   portalChrome("students",
     '<h2 class="sans">Students</h2><div id="students-msg" aria-live="polite"></div>'+
     '<div class="card" style="margin-bottom:1rem"><h3>Student Registrations</h3>'+
-    '<p class="sans">Students who registered without an admission number show as <b>Pending</b>. '+
-    'Tap Assign to generate one automatically, or type the office number first and then tap Assign.</p>'+
     '<label for="students-search">Search registrations</label>'+
     '<input id="students-search" type="search" placeholder="Name, class, admission number or guardian phone" autocomplete="off">'+
     '<div id="student-registrations" style="margin-top:1rem">'+emptyBox("Loading...")+'</div></div>'+
@@ -2749,7 +2747,6 @@ function pageSubjectRegistration(){
   var canTeach=hasRole("teacher")||isAdmin();
   portalChrome("subject-registration",
     '<h2 class="sans">Subject Registration</h2><div id="subj-msg"></div>'+
-    '<p class="sans">Student and teacher share one registration. If the student has registered a subject, the teacher will see it already done, and the other way round.</p>'+
     (canTeach?'<label for="subj-student-search">Search student</label><input id="subj-student-search" type="search" placeholder="Name, class or admission number" autocomplete="off">'+
     '<label for="subj-student">Select student</label><select id="subj-student"><option value="">Loading students...</option></select><p class="subject-pager-note" id="subj-student-note"></p>':"")+
     '<div class="dash-filters"><label>Session<select id="subj-session">'+sessionOptions(admissionSessions()[0])+'</select></label>'+
@@ -4226,7 +4223,6 @@ function pageResultsAdmin(){
   portalChrome("results-admin",
     '<h2 class="sans">Results</h2><div id="results-msg" aria-live="polite"></div>'+
     '<div class="card"><h3>Publish Results</h3>'+
-    '<p class="sans">Publishing takes submitted teacher scores and makes them available for PIN result checking and student dashboards. Draft scores are not published. Students without an admission number are skipped and counted.</p>'+
     '<div class="dash-filters">'+
     '<label>Session<select id="pub-session">'+sessionOptions(admissionSessions()[0])+'</select></label>'+
     '<label>Term<select id="pub-term">'+termOptions("First Term")+'</select></label>'+
@@ -4234,7 +4230,7 @@ function pageResultsAdmin(){
     '</div>'+
     '<section class="completeness" aria-labelledby="completeness-title">'+
     '<div class="completeness-head"><div><h3 id="completeness-title">Score Submission Status</h3>'+
-    '<p class="sans">Check this before publishing. Expected students come from subject registrations, plus the full class roster for class assignments. A student is complete only when the score is submitted or published; drafts still need the teacher to submit.</p></div>'+
+</div>'+
     '<button type="button" class="btn alt small" id="completeness-refresh">Refresh status</button></div>'+
     '<div id="pub-completeness">'+emptyBox("Loading score submission status...")+"</div></section>"+
     '<div id="pub-counts">'+emptyBox("Loading score counts...")+"</div>"+
@@ -4964,7 +4960,6 @@ function pageEventsAdmin(){
    then make_admin_by_email grants the role. */
 function pageAdmins(){
   portalChrome("admins",'<h2 class="sans">Admin Accounts</h2>'+
-  '<div class="msg info">Only the Super Admin can create admins or grant and remove the admin role. Normal admins can never create a Super Admin.</div>'+
   '<h3 class="sans">Current Admins</h3><div id="admin-list">'+emptyBox("Loading...")+"</div>"+
   '<div class="card"><h3>Make Admin</h3><p>Choose a registered user by email to give them the admin role.</p><div id="adm-msg"></div>'+
   '<form id="grant-form"><label>Search users<input id="grant-search" type="search" placeholder="Type a name or email to filter"></label>'+
