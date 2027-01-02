@@ -3023,9 +3023,16 @@ function pageAdminTeachers(){
     '<p class="subject-pager-note" id="assign-selected-count"></p>'+
     '<div id="assign-subjects"></div>'+
     '<p style="margin-top:1rem"><button type="button" class="btn" id="assign-save">Assign Selected Subjects</button></p></div>'+
-    '<div class="card"><h3>Current Subject Assignments</h3><div id="teacher-assignments">'+
-    emptyBox("Loading...")+"</div></div>");
-  var teachers=[], assignments=[], selectedTeacherId="", selectedAssignSubjects={};
+    '<div class="card"><h3>Current Subject Assignments</h3>'+
+    '<label for="assignment-search">Search assignments</label>'+
+    '<div class="assignment-search">'+
+    '<input id="assignment-search" type="search" placeholder="Teacher name, email, subject or class" autocomplete="off">'+
+    '<button type="button" class="btn" id="assignment-search-btn">Search</button>'+
+    '<button type="button" class="btn alt" id="assignment-search-clear">Clear</button>'+
+    '</div>'+
+    '<p class="subject-pager-note" id="teacher-assignments-count" aria-live="polite"></p>'+
+    '<div id="teacher-assignments">'+emptyBox("Loading...")+"</div></div>");
+  var teachers=[], assignments=[], selectedTeacherId="", selectedAssignSubjects={}, assignmentQuery="";
   pagerReset("assign-subjects"); pagerReset("teacher-assignments");
   var teacherSel=document.getElementById("assign-teacher");
   function renderAssignSubjects(){
@@ -3076,14 +3083,34 @@ function pageAdminTeachers(){
       : "";
   }
   teacherSel.addEventListener("change",function(){selectedTeacherId=teacherSel.value||"";});
+  function filteredAssignments(){
+    var byId={}; teachers.forEach(function(t){byId[t.user_id]=t;});
+    if(!assignmentQuery) return assignments;
+    return assignments.filter(function(a){
+      var t=byId[a.teacher_user_id];
+      var hay=[t?t.full_name:"",t?t.email:"",a.subject_name,a.class_name||"All classes"]
+        .join(" ").toLowerCase();
+      return hay.indexOf(assignmentQuery)>=0;
+    });
+  }
   function renderAssignments(){
     var box=document.getElementById("teacher-assignments"); if(!box) return;
+    var count=document.getElementById("teacher-assignments-count");
     if(!assignments.length){
+      if(count) count.textContent="";
       box.innerHTML=emptyBox("No subjects assigned to teachers yet."); return;
+    }
+    var filtered=filteredAssignments();
+    if(count) count.textContent=assignmentQuery
+      ? filtered.length+" assignment(s) found."
+      : assignments.length+" assignment(s).";
+    if(!filtered.length){
+      box.innerHTML=emptyBox("No assignments match that search. Try a teacher name, email, subject or class.");
+      return;
     }
     var byId={}; teachers.forEach(function(t){byId[t.user_id]=t;});
     box.innerHTML='<div class="tablewrap"><table><thead><tr><th>Teacher</th><th>Subject</th><th>Class</th><th></th></tr></thead><tbody>'+
-      pagerSlice("teacher-assignments",assignments).map(function(a){
+      pagerSlice("teacher-assignments",filtered).map(function(a){
         var t=byId[a.teacher_user_id];
         return "<tr><td>"+esc(t?teacherLabel(t):"Teacher")+"</td><td><b>"+
           esc(a.subject_name)+"</b></td><td>"+esc(a.class_name||"All classes")+
@@ -3093,7 +3120,7 @@ function pageAdminTeachers(){
           '" data-subject-name="'+esc(a.subject_name)+
           '" data-class-name="'+esc(a.class_name||"All classes")+
           '">Unassign</button></td></tr>';
-      }).join("")+"</tbody></table></div>"+pagerHtml("teacher-assignments",assignments.length);
+      }).join("")+"</tbody></table></div>"+pagerHtml("teacher-assignments",filtered.length);
     pagerBind(box,"teacher-assignments",renderAssignments);
   }
   function loadAssignments(){
@@ -3110,6 +3137,21 @@ function pageAdminTeachers(){
       });
   }
   document.getElementById("teacher-search").addEventListener("input",renderTeacherOptions);
+  function applyAssignmentSearch(){
+    assignmentQuery=(document.getElementById("assignment-search").value||"").trim().toLowerCase();
+    pagerReset("teacher-assignments");
+    renderAssignments();
+  }
+  document.getElementById("assignment-search").addEventListener("input",applyAssignmentSearch);
+  document.getElementById("assignment-search").addEventListener("keydown",function(e){
+    if(e.key==="Enter"){e.preventDefault();applyAssignmentSearch();}
+  });
+  document.getElementById("assignment-search-btn").addEventListener("click",applyAssignmentSearch);
+  document.getElementById("assignment-search-clear").addEventListener("click",function(){
+    document.getElementById("assignment-search").value="";
+    applyAssignmentSearch();
+    document.getElementById("assignment-search").focus();
+  });
   document.getElementById("teacher-assignments").addEventListener("click",function(e){
     var btn=e.target.closest?e.target.closest("[data-unassign-assignment]"):null;
     if(!btn) return;

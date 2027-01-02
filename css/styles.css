@@ -1235,6 +1235,13 @@ input[type="checkbox"],input[type="radio"]{width:20px;height:20px;accent-color:#
 .pager-info{font-weight:700;color:var(--heading);text-align:center}
 .pager-total{color:var(--muted);font-weight:400}
 .subject-pager-note{margin:.8rem 0 0;color:var(--muted);font-family:var(--sans);font-size:.92rem}
+.assignment-search{display:flex;gap:.6rem;align-items:stretch;margin-top:.35rem}
+.assignment-search input{flex:1 1 auto;min-width:0;margin:0}
+.assignment-search .btn{flex:0 0 auto;white-space:nowrap}
+@media(max-width:560px){
+  .assignment-search{flex-direction:column}
+  .assignment-search .btn{width:100%}
+}
 @media(max-width:560px){
   .pager{gap:.45rem;flex-wrap:nowrap}
   .pager-btn{flex:1 1 0;padding-left:.5rem;padding-right:.5rem}
