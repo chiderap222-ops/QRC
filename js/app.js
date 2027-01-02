@@ -3261,7 +3261,7 @@ function pageClassesSubjects(){
     '<label>Class teacher (optional)<select id="cl-teacher"><option value="">No class teacher</option></select></label>'+
     '<label>Capacity (optional)<input id="cl-capacity" type="number" min="1" max="500" inputmode="numeric" placeholder="e.g. 40"></label>'+
     '<label>Status<select id="cl-active"><option value="true">Active</option><option value="false">Inactive</option></select></label>'+
-    '</div><p class="cs-actions"><button class="btn" type="submit" id="cl-save">Save Class</button>'+
+    '</div><p class="cs-actions"><button class="btn" type="submit" id="cl-save">Add Class</button>'+
     '<button class="btn alt" type="button" id="cl-cancel" style="display:none">Cancel Edit</button></p></form>'+
     '<label for="class-search">Search classes</label>'+
     '<input id="class-search" type="search" placeholder="Name, level, arm or teacher" autocomplete="off">'+
@@ -3279,7 +3279,7 @@ function pageClassesSubjects(){
     '<div class="subject-grid cs-class-checks">'+DASH_CLASSES.map(function(c){
       return '<label class="subject-check"><input type="checkbox" value="'+esc(c)+'"> <span>'+esc(c)+"</span></label>";
     }).join("")+"</div>"+
-    '<p class="cs-actions"><button class="btn" type="submit" id="su-save">Save Subject</button>'+
+    '<p class="cs-actions"><button class="btn" type="submit" id="su-save">Add Subject</button>'+
     '<button class="btn alt" type="button" id="su-cancel" style="display:none">Cancel Edit</button></p></form>'+
     '<label for="subject-search">Search subjects</label>'+
     '<input id="subject-search" type="search" placeholder="Name, code or category" autocomplete="off">'+
@@ -3498,14 +3498,14 @@ function pageClassesSubjects(){
     editingClass=null;
     document.getElementById("class-form").reset();
     document.getElementById("class-form-title").textContent="Add a Class";
-    document.getElementById("cl-save").textContent="Save Class";
+    document.getElementById("cl-save").textContent="Add Class";
     document.getElementById("cl-cancel").style.display="none";
   }
   function resetSubjectForm(){
     editingSubject=null;
     document.getElementById("subject-form").reset();
     document.getElementById("subject-form-title").textContent="Add a Subject";
-    document.getElementById("su-save").textContent="Save Subject";
+    document.getElementById("su-save").textContent="Add Subject";
     document.getElementById("su-cancel").style.display="none";
   }
   function resetSessionForm(){
