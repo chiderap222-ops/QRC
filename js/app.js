@@ -4354,7 +4354,6 @@ function pageEnterScores(){
           '<td><b data-total>0</b></td><td data-grade></td>'+
           "<td>"+statusHtml(ex)+"</td></tr>";
       }).join("")+"</tbody></table></div>"+pagerHtml("enter-scores",students.length)+
-      '<p class="sans">Showing 8 students per page. Marks you type are kept when you move between pages, and Save Draft / Submit Scores covers every student. Save Draft keeps partial marks. Submit Scores sends complete marks for Admin to publish. Submitted scores stay editable here if you made a mistake: change the marks and click Submit Scores again. Once Admin publishes, teachers can no longer edit. Total can never pass 100.</p>'+
       '<p style="display:flex;gap:.6rem;flex-wrap:wrap">'+
       '<button type="button" class="btn alt" id="scores-draft">Save Draft</button>'+
       '<button type="button" class="btn" id="scores-submit">Submit Scores</button></p></div>';
