@@ -1260,3 +1260,52 @@ input[type="checkbox"],input[type="radio"]{width:20px;height:20px;accent-color:#
   .cs-actions .btn{flex:1 1 100%}
   .cs-summary{grid-template-columns:1fr 1fr}
 }
+
+
+/* Teacher's comment card on the result sheet + entry form (019) */
+.teacher-comment-card{
+  margin-top:1rem;
+  padding:1rem 1.15rem;
+  background:#fff;
+  border:1px solid #d9e2ec;
+  border-radius:14px;
+  font-family:var(--sans);
+  -webkit-print-color-adjust:exact;
+  print-color-adjust:exact;
+}
+.teacher-comment-label{
+  color:#64748b;
+  font-size:.98rem;
+  line-height:1.45;
+  margin-bottom:.35rem;
+}
+.teacher-comment-text{
+  color:#172554;
+  font-size:1.05rem;
+  font-weight:800;
+  line-height:1.45;
+  overflow-wrap:anywhere;
+}
+.teacher-comments-card textarea{width:100%;box-sizing:border-box}
+.teacher-comment-meta{
+  margin:.8rem 0;
+  padding:.85rem 1rem;
+  background:#fdf6f7;
+  border:1px solid var(--soft-line,#f0d7de);
+  border-radius:13px;
+  line-height:1.55;
+}
+.teacher-comment-auto{margin-top:.45rem;color:#6f5962}
+.teacher-comment-help{color:#6f5962}
+@media(max-width:640px){
+  .teacher-comment-card{padding:.9rem 1rem;border-radius:12px}
+  .teacher-comment-text{font-size:1rem}
+}
+@media print{
+  .teacher-comment-card{
+    border-color:#cbd5e1;
+    break-inside:avoid;
+    -webkit-print-color-adjust:exact;
+    print-color-adjust:exact;
+  }
+}

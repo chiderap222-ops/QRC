@@ -2056,6 +2056,16 @@ function positionLabel(pos,cohort){
   if(!pos) return "\u2014";
   return ordinal(pos)+(cohort?" of "+cohort:"");
 }
+function autoTeacherComment(average){
+  average=Number(average);
+  if(isNaN(average)) return "";
+  if(average>=70) return "Excellent performance. Keep it up.";
+  if(average>=60) return "Very good performance. Keep it up.";
+  if(average>=50) return "Good performance. Keep improving.";
+  if(average>=45) return "Fair performance. Needs improvement.";
+  if(average>=40) return "Poor performance. Needs improvement.";
+  return "Poor performance. Needs serious improvement.";
+}
 function brandedResultHtml(d){
   var subjects=d.subjects||[];
   var totals=subjects.map(function(s){return Number(s.total);}).filter(function(n){return !isNaN(n);});
@@ -2078,6 +2088,12 @@ function brandedResultHtml(d){
   var overallPos=d.overall_position
     ? positionLabel(d.overall_position,d.class_size)
     : (d.position||"\u2014");
+  var teacherComment=
+    (d.teacher_comment&&String(d.teacher_comment).trim())
+      ? String(d.teacher_comment).trim()
+      : (d.overall_remark&&String(d.overall_remark).trim())
+        ? String(d.overall_remark).trim()
+        : (totals.length?autoTeacherComment(avg):"");
   return '<div class="result-sheet">'+
   '<div class="result-sheet-head"><img class="result-crest" src="'+(window.QRC_LOGO||"")+'" alt="QRC school crest">'+
   '<div><div class="result-school">'+esc(SCHOOL.name)+'</div>'+
@@ -2096,7 +2112,11 @@ function brandedResultHtml(d){
   '<span><b>Total:</b> '+esc(sum)+'</span>'+
   '<span><b>Average:</b> '+esc(avg?avg.toFixed(1):"")+'</span>'+
   '<span><b>Overall Position:</b> '+esc(overallPos)+'</span></div>'+
-  (d.overall_remark?'<p class="sans"><b>Teacher\u2019s comment:</b> '+esc(d.overall_remark)+"</p>":"")+
+  (teacherComment
+    ? '<div class="teacher-comment-card">'+
+      '<div class="teacher-comment-label">Teacher\u2019s comment</div>'+
+      '<div class="teacher-comment-text">'+esc(teacherComment)+"</div></div>"
+    : "")+
   '<p class="result-scale sans"><b>Grading scale:</b> A 70\u2013100 &middot; B 60\u201369 &middot; C 50\u201359 &middot; D 45\u201349 &middot; E 40\u201344 &middot; F 0\u201339</p>'+
   "</div>";
 }
@@ -4111,12 +4131,35 @@ function pageEnterScores(){
     '<label>Session<select id="score-session">'+sessionOptions(admissionSessions()[0])+'</select></label>'+
     '<label>Term<select id="score-term">'+termOptions("First Term")+'</select></label>'+
     '</div><p><button type="button" class="btn" id="score-load">Load Students</button></p></div>'+
-    '<div id="scores-box">'+emptyBox("Choose a subject, then load students.")+"</div>");
+    '<div id="scores-box">'+emptyBox("Choose a subject, then load students.")+"</div>"+
+    '<div class="card teacher-comments-card" style="margin-top:1rem">'+
+    '<h3>Teacher\u2019s Comments</h3><div id="comment-msg" aria-live="polite"></div>'+
+    '<div class="dash-filters">'+
+    '<label>Class<select id="comment-class">'+classOptions("","All classes")+'</select></label>'+
+    '<label>Session<select id="comment-session">'+sessionOptions(admissionSessions()[0])+'</select></label>'+
+    '<label>Term<select id="comment-term">'+termOptions("First Term")+'</select></label>'+
+    '</div>'+
+    '<label for="comment-search">Search student</label>'+
+    '<input id="comment-search" type="search" placeholder="Name, admission number or class" autocomplete="off">'+
+    '<label for="comment-student">Student</label>'+
+    '<select id="comment-student"><option value="">Loading students...</option></select>'+
+    '<p class="subject-pager-note" id="comment-student-note"></p>'+
+    '<div id="comment-meta" class="teacher-comment-meta sans"></div>'+
+    '<label for="comment-text">Teacher\u2019s comment</label>'+
+    '<textarea id="comment-text" rows="3" maxlength="1000" disabled '+
+    'placeholder="Write the class teacher\u2019s comment for this student"></textarea>'+
+    '<p class="sans teacher-comment-help">Leave the comment blank and save to use the automatic comment from the student\u2019s average.</p>'+
+    '<p style="display:flex;gap:.6rem;flex-wrap:wrap">'+
+    '<button type="button" class="btn alt" id="comment-load">Load Students</button>'+
+    '<button type="button" class="btn" id="comment-save" disabled>Save Comment</button>'+
+    '<button type="button" class="btn alt" id="comment-clear" disabled>Clear Manual Comment</button>'+
+    "</p></div>");
   var settings={}, scheme=markSchemeOf({}), students=[], existing={}, teacherAssignments=[];
   /* Typed marks live here keyed by student, so paging through
      8 students at a time never loses unsaved scores, and Save /
      Submit covers every student, not only the visible page. */
   var scoreInputs={};
+  var commentStudents=[];
   pagerReset("enter-scores");
   function numOrNull(v){
     v=String(v==null?"":v).trim(); if(v==="") return null;
@@ -4340,6 +4383,195 @@ function pageEnterScores(){
       renderStudents();
     });
   }
+
+  /* ----- Teacher's Comments (migration 019) ----- */
+  function commentStudentById(id){
+    return commentStudents.filter(function(st){
+      return st.student_user_id===id;
+    })[0]||null;
+  }
+  function paintCommentStudent(){
+    var sel=document.getElementById("comment-student");
+    var text=document.getElementById("comment-text");
+    var meta=document.getElementById("comment-meta");
+    var save=document.getElementById("comment-save");
+    var clear=document.getElementById("comment-clear");
+    if(!sel||!text||!meta) return;
+    var st=commentStudentById(sel.value);
+    if(!st){
+      text.value=""; text.disabled=true;
+      if(save) save.disabled=true;
+      if(clear) clear.disabled=true;
+      meta.innerHTML=commentStudents.length
+        ? "Select a student to write a Teacher\u2019s comment."
+        : "No students you can comment on were found for this class, session and term.";
+      return;
+    }
+    text.disabled=false;
+    if(save) save.disabled=false;
+    if(clear) clear.disabled=!st.comment;
+    text.value=st.comment||"";
+    var bits=[];
+    bits.push("<b>"+esc(st.student_name||"Student")+"</b>");
+    if(st.admission_number) bits.push(esc(st.admission_number));
+    if(st.class_name||st.current_class)
+      bits.push(esc(st.class_name||st.current_class));
+    if(st.average!=null&&st.average!=="")
+      bits.push("Average "+esc(Number(st.average).toFixed(1))+
+        (st.subjects_count?" from "+esc(st.subjects_count)+" subject(s)":""));
+    bits.push(st.published?"Results published":"Results not published yet");
+    var auto=st.auto_comment||autoTeacherComment(st.average);
+    meta.innerHTML=bits.join(" &middot; ")+
+      (auto?'<div class="teacher-comment-auto"><b>Automatic comment:</b> '+
+        esc(auto)+"</div>":"")+
+      (st.comment
+        ? '<div class="teacher-comment-auto"><b>Saved manual comment</b>'+
+          (st.comment_author_name?" by "+esc(st.comment_author_name):"")+
+          (st.comment_updated_at?" &middot; "+
+            esc(String(st.comment_updated_at).slice(0,10)):"")+"</div>"
+        : '<div class="teacher-comment-auto">No manual comment saved; the automatic comment will show on the result sheet.</div>');
+  }
+  function renderCommentStudents(preserveId){
+    var sel=document.getElementById("comment-student");
+    var note=document.getElementById("comment-student-note");
+    if(!sel) return;
+    var q=val("comment-search");
+    var shown=commentStudents.filter(function(st){
+      return searchMatch(q,[st.student_name,st.admission_number,
+        st.class_name,st.current_class]);
+    });
+    var options=shown.slice(0,8);
+    var keep=preserveId||sel.value;
+    if(q&&shown.length&&!shown.some(function(st){
+      return st.student_user_id===keep;
+    })) keep=shown[0].student_user_id;
+    if(keep&&commentStudentById(keep)&&
+       !options.some(function(st){return st.student_user_id===keep;})){
+      options.push(commentStudentById(keep));
+    }
+    sel.innerHTML=options.length
+      ? options.map(function(st){
+          return '<option value="'+esc(st.student_user_id)+'">'+
+            esc(st.student_name||"Student")+
+            (st.admission_number?" — "+esc(st.admission_number):"")+
+            ((st.class_name||st.current_class)
+              ? " — "+esc(st.class_name||st.current_class):"")+
+            "</option>";
+        }).join("")
+      : '<option value="">No student found</option>';
+    if(keep&&commentStudentById(keep)) sel.value=keep;
+    if(note){
+      note.textContent=shown.length>8
+        ? "Showing 8 of "+shown.length+" students. Search by name or admission number to find the student."
+        : shown.length+" student(s) found.";
+    }
+    paintCommentStudent();
+  }
+  function loadTeacherComments(preserveId){
+    var sel=document.getElementById("comment-student");
+    if(!sel) return Promise.resolve();
+    sel.innerHTML='<option value="">Loading students...</option>';
+    return sb.rpc("list_students_for_teacher_comments",{
+      p_class_name:val("comment-class")||null,
+      p_session_name:val("comment-session"),
+      p_term_name:val("comment-term")
+    }).then(function(r){
+      if(r.error){
+        commentStudents=[];
+        sel.innerHTML='<option value="">Students could not be loaded</option>';
+        dashMsg("comment-msg",setupMissing(r.error)
+          ? "Teacher\u2019s comments are not switched on yet. Run migration 019 in Supabase."
+          : "Students for Teacher\u2019s comments could not be loaded. "+
+            (r.error.message||""));
+        paintCommentStudent();
+        return;
+      }
+      commentStudents=r.data||[];
+      renderCommentStudents(preserveId);
+    },function(err){
+      commentStudents=[];
+      sel.innerHTML='<option value="">Students could not be loaded</option>';
+      dashMsg("comment-msg",setupMissing(err)
+        ? "Teacher\u2019s comments are not switched on yet. Run migration 019 in Supabase."
+        : "Students for Teacher\u2019s comments could not be loaded. "+
+          ((err&&err.message)||""));
+      paintCommentStudent();
+    });
+  }
+  function saveTeacherComment(clearManual,btn){
+    var studentId=val("comment-student");
+    var st=commentStudentById(studentId);
+    if(!st){dashMsg("comment-msg","Select a student first.");return;}
+    var comment=clearManual?"":val("comment-text");
+    if(btn) btn.disabled=true;
+    sb.rpc("save_teacher_comment",{
+      p_student_user_id:studentId,
+      p_class_name:val("comment-class")||st.class_name||st.current_class||null,
+      p_session_name:val("comment-session"),
+      p_term_name:val("comment-term"),
+      p_comment:comment
+    }).then(function(r){
+      if(btn) btn.disabled=false;
+      if(r.error){
+        dashMsg("comment-msg",setupMissing(r.error)
+          ? "Teacher\u2019s comments are not switched on yet. Run migration 019 in Supabase."
+          : "Could not save Teacher\u2019s comment. "+(r.error.message||""));
+        return;
+      }
+      var resolved=r.data&&r.data.teacher_comment;
+      dashMsg("comment-msg",
+        (clearManual
+          ? "Manual comment cleared. "
+          : "Teacher\u2019s comment saved. ")+
+        (resolved?"Result sheet will show: "+resolved:""),true);
+      loadTeacherComments(studentId);
+    },function(err){
+      if(btn) btn.disabled=false;
+      dashMsg("comment-msg",setupMissing(err)
+        ? "Teacher\u2019s comments are not switched on yet. Run migration 019 in Supabase."
+        : "Could not save Teacher\u2019s comment. "+((err&&err.message)||""));
+    });
+  }
+  function loadCommentClasses(){
+    var sel=document.getElementById("comment-class");
+    if(!sel) return Promise.resolve();
+    return sb.from("classes").select("name,is_active").order("name").limit(1000)
+      .then(function(r){
+        if(r.error||!r.data||!r.data.length) return;
+        var keep=sel.value;
+        var names=[];
+        r.data.forEach(function(c){
+          if(c.is_active!==false&&c.name&&names.indexOf(c.name)<0)
+            names.push(c.name);
+        });
+        if(keep&&names.indexOf(keep)<0) names.push(keep);
+        sel.innerHTML='<option value="">All classes</option>'+
+          names.map(function(name){
+            return '<option'+(name===keep?" selected":"")+'>'+
+              esc(name)+"</option>";
+          }).join("");
+        sel.value=keep;
+      },function(){});
+  }
+  document.getElementById("comment-load").addEventListener("click",function(){
+    loadTeacherComments(val("comment-student"));
+  });
+  ["comment-class","comment-session","comment-term"].forEach(function(id){
+    document.getElementById(id).addEventListener("change",function(){
+      loadTeacherComments();
+    });
+  });
+  document.getElementById("comment-search").addEventListener("input",function(){
+    renderCommentStudents(val("comment-student"));
+  });
+  document.getElementById("comment-student").addEventListener("change",paintCommentStudent);
+  document.getElementById("comment-save").addEventListener("click",function(){
+    saveTeacherComment(false,this);
+  });
+  document.getElementById("comment-clear").addEventListener("click",function(){
+    saveTeacherComment(true,this);
+  });
+
   document.getElementById("score-load").addEventListener("click",loadStudents);
   ["score-subject","score-class","score-session","score-term"].forEach(function(id){
     document.getElementById(id).addEventListener("change",function(){
@@ -4363,6 +4595,9 @@ function pageEnterScores(){
                 :"Only subjects assigned to you are listed.");
     if(s.current_session) document.getElementById("score-session").value=s.current_session;
     if(s.current_term) document.getElementById("score-term").value=s.current_term;
+    if(s.current_session) document.getElementById("comment-session").value=s.current_session;
+    if(s.current_term) document.getElementById("comment-term").value=s.current_term;
+    loadCommentClasses().then(function(){loadTeacherComments();});
     var sel=document.getElementById("score-subject");
     if(isAdmin()){
       sel.innerHTML=subjectOptions("");
