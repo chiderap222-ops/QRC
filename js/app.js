@@ -2960,7 +2960,9 @@ function pageSubjectRegistration(){
   var canTeach=hasRole("teacher")||isAdmin();
   portalChrome("subject-registration",
     '<h2 class="sans">Subject Registration</h2><div id="subj-msg"></div>'+
-    (canTeach?'<label for="subj-student-search">Search student</label><input id="subj-student-search" type="search" placeholder="Name, class or admission number" autocomplete="off">'+
+    (canTeach?'<div class="student-search-wrap"><label for="subj-student-search">Search student</label>'+
+    '<input id="subj-student-search" type="search" placeholder="Name, class, admission number or email" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="subj-student-suggestions" aria-autocomplete="list">'+
+    '<div class="student-suggestions" id="subj-student-suggestions" role="listbox" hidden></div></div>'+
     '<label for="subj-student">Select student</label><select id="subj-student"><option value="">Loading students...</option></select><p class="subject-pager-note" id="subj-student-note"></p>':"")+
     '<div class="dash-filters"><label>Session<select id="subj-session">'+sessionOptions(admissionSessions()[0])+'</select></label>'+
     '<label>Term<select id="subj-term">'+termOptions("First Term")+'</select></label></div>'+
@@ -3076,24 +3078,113 @@ function pageSubjectRegistration(){
     if(s.current_session) document.getElementById("subj-session").value=s.current_session;
     if(s.current_term) document.getElementById("subj-term").value=s.current_term;
     if(canTeach){
-      sb.rpc("list_students_for_registration").then(function(r){
+      /* The RPC (migration 020) returns every student-role account,
+         including incomplete registrations. Until 020 is run the old
+         RPC only returns student_details rows, so for Admin/Super
+         Admin also merge profiles + student roles here (admins can
+         read both) — that is why searching e.g. "sunday" found
+         nobody when that account had no details row yet. */
+      Promise.all([
+        sb.rpc("list_students_for_registration"),
+        sb.from("profiles").select("id,full_name,email,phone").limit(1000),
+        isAdmin()
+          ? sb.from("user_roles").select("user_id").eq("role","student").limit(1000)
+          : Promise.resolve({data:[]})
+      ]).then(function(results){
+        var r=results[0];
         var sel=document.getElementById("subj-student"); if(!sel) return;
-        if(r.error){
+        var searchInput=document.getElementById("subj-student-search");
+        var suggBox=document.getElementById("subj-student-suggestions");
+        if(r.error&&!(results[2].data||[]).length){
           sel.innerHTML='<option value="">Students could not be loaded</option>';
           document.getElementById("subj-box").innerHTML=
             setupMissing(r.error)?setupNote():emptyBox("Students could not be loaded.");
           return;
         }
-        students=r.data||[];
+        var profilesById={};
+        (results[1].data||[]).forEach(function(profile){
+          profilesById[profile.id]=profile;
+        });
+        var byId={};
+        students=[];
+        (r.data||[]).forEach(function(st){
+          var profile=profilesById[st.user_id]||{};
+          st.full_name=st.full_name||profile.full_name||profile.email||"Student";
+          st.email=st.email||profile.email||"";
+          st.phone=st.phone||profile.phone||"";
+          if(st.details_complete==null) st.details_complete=true;
+          byId[st.user_id]=st; students.push(st);
+        });
+        (results[2].data||[]).forEach(function(row){
+          if(byId[row.user_id]) return;
+          var profile=profilesById[row.user_id]||{};
+          var st={user_id:row.user_id,
+            full_name:profile.full_name||profile.email||"Student",
+            current_class:null,admission_number:null,
+            email:profile.email||"",phone:profile.phone||"",
+            details_complete:false};
+          byId[st.user_id]=st; students.push(st);
+        });
+        students.sort(function(a,b){
+          return String(a.current_class||"~").localeCompare(String(b.current_class||"~"))||
+            String(a.full_name||"").localeCompare(String(b.full_name||""));
+        });
+        function studentMeta(st){
+          var bits=[];
+          if(st.current_class) bits.push(st.current_class);
+          if(st.admission_number) bits.push(st.admission_number);
+          if(st.email) bits.push(st.email);
+          if(st.details_complete===false) bits.push("Registration details incomplete");
+          return bits.join(" \u00b7 ");
+        }
         function studentOption(st){
           return '<option value="'+esc(st.user_id)+'">'+esc(st.full_name)+
             (st.current_class?" \u2014 "+esc(st.current_class):"")+
             (st.admission_number?" ("+esc(st.admission_number)+")":"")+"</option>";
         }
+        function matchedStudents(){
+          var q=searchInput?searchInput.value||"":"";
+          return students.filter(function(st){
+            return searchMatch(q,[st.full_name,st.current_class,
+              st.admission_number,st.email,st.phone,
+              st.details_complete===false?"registration incomplete":""]);
+          });
+        }
+        var activeSuggestion=-1;
+        function hideSuggestions(){
+          if(suggBox){suggBox.hidden=true;suggBox.innerHTML="";}
+          if(searchInput) searchInput.setAttribute("aria-expanded","false");
+          activeSuggestion=-1;
+        }
+        function renderSuggestions(){
+          if(!suggBox||!searchInput) return;
+          var q=searchInput.value.trim();
+          if(!q){hideSuggestions();return;}
+          var matched=matchedStudents().slice(0,PAGE_SIZE);
+          suggBox.innerHTML=matched.length
+            ? matched.map(function(st,i){
+                return '<button type="button" class="student-suggestion'+
+                  (i===activeSuggestion?" active":"")+
+                  '" role="option" data-student-id="'+esc(st.user_id)+'">'+
+                  '<b>'+esc(st.full_name)+'</b>'+
+                  (studentMeta(st)?'<span>'+esc(studentMeta(st))+'</span>':"")+
+                  '</button>';
+              }).join("")
+            : '<div class="student-suggestions-empty">No student matches "'+
+              esc(q)+'". Check the spelling, or search by class, admission number or email.</div>';
+          suggBox.hidden=false;
+          searchInput.setAttribute("aria-expanded","true");
+          Array.prototype.forEach.call(
+            suggBox.querySelectorAll("[data-student-id]"),function(btn){
+              /* pointerdown fires before the input loses focus. */
+              btn.addEventListener("pointerdown",function(e){
+                e.preventDefault();
+                selectStudent(btn.getAttribute("data-student-id"),true);
+              });
+            });
+        }
         function renderStudentOptions(){
-          var q=document.getElementById("subj-student-search").value||"";
-          var matched=students.filter(function(st){
-            return searchMatch(q,[st.full_name,st.current_class,st.admission_number]);});
+          var matched=matchedStudents();
           var shown=matched.slice(0,PAGE_SIZE);
           var selected=students.filter(function(x){return x.user_id===targetId;})[0];
           if(selected&&shown.indexOf(selected)<0) shown=[selected].concat(shown.slice(0,PAGE_SIZE-1));
@@ -3101,18 +3192,59 @@ function pageSubjectRegistration(){
           sel.value=targetId||"";
           var note=document.getElementById("subj-student-note");
           if(note) note.textContent=matched.length>PAGE_SIZE
-            ? "Showing "+shown.length+" of "+matched.length+" students. Search by name, class or admission number to find the rest."
-            : "";
+            ? "Showing "+shown.length+" of "+matched.length+" students. Search by name, class, admission number or email to find the rest."
+            : (searchInput&&searchInput.value.trim()
+              ? matched.length+" student(s) found." : "");
         }
-        renderStudentOptions();
-        document.getElementById("subj-student-search").addEventListener("input",renderStudentOptions);
-        sel.addEventListener("change",function(){
-          targetId=sel.value||null;
+        function selectStudent(id,fromSearch){
+          targetId=id||null;
           var st=students.filter(function(x){return x.user_id===targetId;})[0];
           targetClass=st?st.current_class:null;
           targetName=st?st.full_name:null;
+          if(fromSearch&&st&&searchInput) searchInput.value=st.full_name||"";
+          renderStudentOptions();
+          sel.value=targetId||"";
+          hideSuggestions();
           pagerReset("subject-registration");
           loadRegistered();
+        }
+        renderStudentOptions();
+        renderSuggestions();
+        if(searchInput){
+          searchInput.addEventListener("input",function(){
+            activeSuggestion=-1;
+            renderStudentOptions();
+            renderSuggestions();
+          });
+          searchInput.addEventListener("focus",renderSuggestions);
+          searchInput.addEventListener("blur",function(){
+            setTimeout(hideSuggestions,150);
+          });
+          searchInput.addEventListener("keydown",function(e){
+            var items=suggBox
+              ? suggBox.querySelectorAll("[data-student-id]") : [];
+            if(e.key==="ArrowDown"||e.key==="ArrowUp"){
+              if(!items.length) return;
+              e.preventDefault();
+              activeSuggestion=e.key==="ArrowDown"
+                ? Math.min(activeSuggestion+1,items.length-1)
+                : Math.max(activeSuggestion-1,0);
+              renderSuggestions();
+            }else if(e.key==="Enter"){
+              if(items.length){
+                e.preventDefault();
+                var pick=items[activeSuggestion>=0?activeSuggestion:0];
+                selectStudent(pick.getAttribute("data-student-id"),true);
+              }
+            }else if(e.key==="Escape"){
+              hideSuggestions();
+            }
+          });
+        }
+        sel.addEventListener("change",function(){
+          selectStudent(sel.value||null,false);
+          var st=students.filter(function(x){return x.user_id===targetId;})[0];
+          if(st&&searchInput) searchInput.value=st.full_name||"";
         });
         renderSubjects([]);
       });
@@ -4139,8 +4271,9 @@ function pageEnterScores(){
     '<label>Session<select id="comment-session">'+sessionOptions(admissionSessions()[0])+'</select></label>'+
     '<label>Term<select id="comment-term">'+termOptions("First Term")+'</select></label>'+
     '</div>'+
-    '<label for="comment-search">Search student</label>'+
-    '<input id="comment-search" type="search" placeholder="Name, admission number or class" autocomplete="off">'+
+    '<div class="student-search-wrap"><label for="comment-search">Search student</label>'+
+    '<input id="comment-search" type="search" placeholder="Name, admission number or class" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="comment-student-suggestions" aria-autocomplete="list">'+
+    '<div class="student-suggestions" id="comment-student-suggestions" role="listbox" hidden></div></div>'+
     '<label for="comment-student">Student</label>'+
     '<select id="comment-student"><option value="">Loading students...</option></select>'+
     '<p class="subject-pager-note" id="comment-student-note"></p>'+
@@ -4431,6 +4564,54 @@ function pageEnterScores(){
             esc(String(st.comment_updated_at).slice(0,10)):"")+"</div>"
         : '<div class="teacher-comment-auto">No manual comment saved; the automatic comment will show on the result sheet.</div>');
   }
+  var commentActiveSuggestion=-1;
+  function hideCommentSuggestions(){
+    var box=document.getElementById("comment-student-suggestions");
+    var input=document.getElementById("comment-search");
+    if(box){box.hidden=true;box.innerHTML="";}
+    if(input) input.setAttribute("aria-expanded","false");
+    commentActiveSuggestion=-1;
+  }
+  function renderCommentSuggestions(shown){
+    var box=document.getElementById("comment-student-suggestions");
+    var input=document.getElementById("comment-search");
+    if(!box||!input) return;
+    var q=input.value.trim();
+    if(!q){hideCommentSuggestions();return;}
+    var matched=shown.slice(0,8);
+    box.innerHTML=matched.length
+      ? matched.map(function(st,i){
+          var meta=[st.class_name||st.current_class,st.admission_number]
+            .filter(Boolean).join(" \u00b7 ");
+          return '<button type="button" class="student-suggestion'+
+            (i===commentActiveSuggestion?" active":"")+
+            '" role="option" data-comment-student-id="'+
+            esc(st.student_user_id)+'"><b>'+
+            esc(st.student_name||"Student")+'</b>'+
+            (meta?'<span>'+esc(meta)+'</span>':"")+'</button>';
+        }).join("")
+      : '<div class="student-suggestions-empty">No student matches "'+
+        esc(q)+'". Check the spelling, or search by class or admission number.</div>';
+    box.hidden=false;
+    input.setAttribute("aria-expanded","true");
+    Array.prototype.forEach.call(
+      box.querySelectorAll("[data-comment-student-id]"),function(btn){
+        btn.addEventListener("pointerdown",function(e){
+          e.preventDefault();
+          selectCommentStudent(btn.getAttribute("data-comment-student-id"));
+        });
+      });
+  }
+  function selectCommentStudent(id){
+    var st=commentStudentById(id);
+    var input=document.getElementById("comment-search");
+    if(st&&input) input.value=st.student_name||"";
+    renderCommentStudents(id);
+    var sel=document.getElementById("comment-student");
+    if(sel) sel.value=id||"";
+    hideCommentSuggestions();
+    paintCommentStudent();
+  }
   function renderCommentStudents(preserveId){
     var sel=document.getElementById("comment-student");
     var note=document.getElementById("comment-student-note");
@@ -4442,9 +4623,6 @@ function pageEnterScores(){
     });
     var options=shown.slice(0,8);
     var keep=preserveId||sel.value;
-    if(q&&shown.length&&!shown.some(function(st){
-      return st.student_user_id===keep;
-    })) keep=shown[0].student_user_id;
     if(keep&&commentStudentById(keep)&&
        !options.some(function(st){return st.student_user_id===keep;})){
       options.push(commentStudentById(keep));
@@ -4466,6 +4644,7 @@ function pageEnterScores(){
         : shown.length+" student(s) found.";
     }
     paintCommentStudent();
+    renderCommentSuggestions(shown);
   }
   function loadTeacherComments(preserveId){
     var sel=document.getElementById("comment-student");
@@ -4561,10 +4740,43 @@ function pageEnterScores(){
       loadTeacherComments();
     });
   });
-  document.getElementById("comment-search").addEventListener("input",function(){
+  var commentSearchInput=document.getElementById("comment-search");
+  commentSearchInput.addEventListener("input",function(){
+    commentActiveSuggestion=-1;
     renderCommentStudents(val("comment-student"));
   });
-  document.getElementById("comment-student").addEventListener("change",paintCommentStudent);
+  commentSearchInput.addEventListener("focus",function(){
+    renderCommentStudents(val("comment-student"));
+  });
+  commentSearchInput.addEventListener("blur",function(){
+    setTimeout(hideCommentSuggestions,150);
+  });
+  commentSearchInput.addEventListener("keydown",function(e){
+    var box=document.getElementById("comment-student-suggestions");
+    var items=box?box.querySelectorAll("[data-comment-student-id]"):[];
+    if(e.key==="ArrowDown"||e.key==="ArrowUp"){
+      if(!items.length) return;
+      e.preventDefault();
+      commentActiveSuggestion=e.key==="ArrowDown"
+        ? Math.min(commentActiveSuggestion+1,items.length-1)
+        : Math.max(commentActiveSuggestion-1,0);
+      renderCommentStudents(val("comment-student"));
+    }else if(e.key==="Enter"){
+      if(items.length){
+        e.preventDefault();
+        var pick=items[commentActiveSuggestion>=0?commentActiveSuggestion:0];
+        selectCommentStudent(pick.getAttribute("data-comment-student-id"));
+      }
+    }else if(e.key==="Escape"){
+      hideCommentSuggestions();
+    }
+  });
+  document.getElementById("comment-student").addEventListener("change",function(){
+    var st=commentStudentById(this.value);
+    if(st) commentSearchInput.value=st.student_name||"";
+    hideCommentSuggestions();
+    paintCommentStudent();
+  });
   document.getElementById("comment-save").addEventListener("click",function(){
     saveTeacherComment(false,this);
   });
